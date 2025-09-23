@@ -127,7 +127,7 @@ python main.py
 - **var_epsilon**: Explorationsrate des RL-Agenten (Standard: 0.1)
 - **var_gamma**: Diskontfaktor zukünftiger Belohnungen (Standard: 1)
 - **trainCycles**: Basistrainingszyklen pro Matrix, skaliert mit Distanz (Standard: 300000)
-- **gradient / gradientStart**: Stärke/Startwert für Distanz-Gradient in Segment-Matrizen
+- **gradient / gradientStart**: Stärke/Startwert für Distanz-Gradient in Segment-Matrizen (Standart: 0.05/0.8)
 - **distance_multiplier**: Zusatzgewicht für diagonale Schritte (Standard: 1.03)
 - **num_processes**: Anzahl Prozesse (Standard: CPU-Kerne)
 - **create_temp_dir**: Ob `temp` automatisch im Ausgabeordner angelegt wird
@@ -137,7 +137,6 @@ python main.py
 
 - Inkscape muss installiert und über `inkscape` (oder Standardpfad) auffindbar sein. Falls nicht gefunden, prüfe die Installation/`PATH`.
 - Achte darauf, dass die Schlüsselnamen in `filelist/filelist.toml` mit einer führenden Zahl (z. B. `113.000`) beginnen; sie wird als Gruppierungswert verwendet.
-- In `controls.toml` muss es genau eine `numbers`-Quelle geben, damit die Reihenfolge der Kontrollobjekte an Zahlen im SVG ausgerichtet werden kann. Fehlt sie, wird die Reihenfolge der Gruppen im SVG verwendet.
 - Bei leeren PNG-Ordnern oder nicht parsbaren SVGs prüfen: Extraktion erfolgreich? TOML-Zuordnungen korrekt? XML valide?
 
 
