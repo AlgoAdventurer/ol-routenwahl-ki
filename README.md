@@ -69,10 +69,9 @@ numbers.svg  = "numbers"
 Ordnet extrahierte SVG-Dateien (aus `output_svgs`) gruppierenden Werten zu. Der Schlüssel muss mit einer führenden Zahl beginnen (z. B. `113.000_...`), die als Gruppierungswert verwendet wird:
 ```toml
 [files]
-"113.000_waldA.svg" = 113.0
-"113.000_waldB.svg" = 113.0
-"-20.000_sperre.svg" = -20.0
-"0.000_hintergrund.svg" = 0.0
+"501.000" = -0.8   # Befestigte Fläche – Fläche + Randlinie
+"501.001" = -0.8   # Befestigte Fläche – nur Fläche
+"502.000" = -0.8   # Breite Straße / Autobahn
 ```
 
 Diese Werte bestimmen später die Reihenfolge und den numerischen Beitrag in der Rastermatrix (siehe `code/pngtocsv.py`).
