@@ -1,0 +1,123 @@
+[files]
+
+# ----------------------------------------------------------
+# BELAUFBARE FLÄCHEN & WEGE (100 % – etwa 60 % Laufgeschw.)
+# ----------------------------------------------------------
+
+"501.000" = -0.8   # Befestigte Fläche – Fläche + Randlinie
+"501.001" = -0.8   # Befestigte Fläche – nur Fläche
+"502.000" = -0.8   # Breite Straße / Autobahn
+"502.001" = -0.8   # Breite Straße ≥ 7 m
+"502.002" = -0.8   # Breite Straße 5–7 m
+"503.000" = -0.8   # Fahrweg / Vehicle track
+"504.000" = -0.8   # Karrweg
+"505.000" = -1.438 # Fußweg / Footpath
+"506.000" = -1.438 # Pfad / Small footpath
+"507.000" = -2.349 # Un­deut­li­cher Pfad / Less distinct path
+"508.000" = -2.349 # Schmale Schneise – normal belaufbar
+"508.001" = -1.438 # Schmale Schneise – leicht belaufbar
+"508.002" = -6.54  # Schmale Schneise – langsam belaufbar
+"508.003" = -6.54  # Schmale Schneise – schwer belaufbar
+"508.004" = -2.349 # Schmale Schneise – normal (Linie)
+"508.005" = -2.349 # Schmale Schneise – kurze Linie
+"508.006" = -1.438 # Schmale Schneise – leicht (Linie)
+"508.007" = -6.54  # Schmale Schneise – langsam (Linie)
+"508.008" = -6.54  # Schmale Schneise – schwer (Linie)
+"508.009" = -2.349 # Schmale Schneise – normal (Linie)
+"513.100" = -6.54  # Passierbare Mauer
+"513.200" = -6.54  # Stützmauer
+"514.000" = -6.54  # Verfallene Mauer
+"516.000" = -6.54  # Zaun
+"517.000" = -6.54  # Verfallener Zaun
+
+# ----------------------------------------------------------
+# GELÄNDEOBERFLÄCHEN & VEGETATION
+# ----------------------------------------------------------
+
+"113.000" = -2.349 # Kleinkupiertes Gelände
+"114.000" = -2.349 # Stark kleinkupiertes Gelände
+"401.000" = -2.076 # Offenes Gebiet
+"402.000" = -2.076 # Offenes Gebiet mit einzelnen Bäumen
+"402.001" = -2.076 # Offenes Gebiet mit einzelnen Büschen
+"403.000" = -2.349 # Raues offenes Gebiet
+"404.000" = -2.349 # Raues offenes Gebiet mit einzelnen Bäumen
+"404.001" = -2.349 # Raues offenes Gebiet mit einzelnen Büschen
+"405.000" = -2.349 # Wald (nomal belaufbar)
+"406.000" = -3.989 # Wald – leichte Laufbehinderung
+"406.001" = -3.989 # Wald – leichte Laufbeh., richtungsabhängig
+"407.000" = -3.989 # Boden­vegetation – leichte Laufbehinderung
+"412.000" = -2.076 # Kulturland
+"413.000" = -2.349 # Obstgarten
+"414.000" = -2.349 # Rebberg / ähnliches
+"213.000" = -3.078 # Sandiger Boden
+
+# ----------------------------------------------------------
+# WEITERE MITTLERE / SCHWERE LAUFBEHINDERUNG
+# ----------------------------------------------------------
+
+"1.002"   = -0.8   # Nase (Fläche bei Kreuzungen)
+"208.000" = -3     # Blockfeld – leichte Laufbehinderung
+"209.000" = -6     # Dichtes Blockfeld – starke Laufbehinderung
+"210.000" = -2     # Steiniger Boden – leichte Laufbehinderung
+"211.000" = -4     # Steiniger Boden – mittlere Laufbehinderung
+"212.000" = -6     # Steiniger Boden – starke Laufbehinderung
+"214.000" = -1     # Nackte Felsplatte
+"302.000" = -6     # Seichtes Gewässer
+"302.001" = -3     # Saisonales seichtes Gewässer
+"304.000" = -3     # Passierbarer Wasserlauf
+"308.000" = -5     # Sumpf
+"308.001" = -5     # Sumpf (Minimum)
+"309.000" = -4     # Schmaler Sumpfstreifen
+"310.000" = -3     # Undeutlicher Sumpf
+"310.001" = -3     # Undeutlicher Sumpf (Minimum)
+"408.000" = -5     # Wald – starke Laufbehinderung
+"408.001" = -5     # Wald – starke Laufbeh., richtungsabhängig
+"409.000" = -4.5   # Boden­vegetation – starke Laufbehinderung
+"410.000" = -8     # Wald – sehr starke Laufbehinderung
+"410.001" = -8     # Wald – sehr starke Laufbeh., richtungsabhängig
+"512.002" = -0.8   # Steg
+"522.000" = -0.8   # Überdachung
+"523.000" = -3     # Ruine
+"523.001" = -3     # Ruine (Minimum)
+"528.000" = -5     # Markantes Linienobjekt
+"532.000" = -2     # Treppe
+
+# ----------------------------------------------------------
+# UNPASSIERBAR (Wert -20)
+# ----------------------------------------------------------
+
+"201.000" = -20  # Unpassierbare Felswand – Fläche + Randlinie
+"201.001" = -20  # Unpassierbare Felswand
+"201.002" = -20  # Unpassierbare Felswand (ohne Fallstriche)
+"201.004" = -20  # Unpassierbare Felswand (min.)
+"201.005" = -20  # Unpassierbare Felswand (min.)
+"201.006" = -20  # Unpassierbare Felswand / Loch
+"203.200" = -20  # Gefährliches Loch
+"206.000" = -20  # Sehr großer Stein / Felsturm
+"215.000" = -20  # Schützengraben / Felsspalte
+"301.000" = -20  # Unpassierbares Gewässer – Fläche + Randlinie
+"301.001" = -20  # Unpassierbares Gewässer – Fläche
+"301.004" = -20  # Dominant unpassierb. Gewässer 70 % – Fläche + Randlinie
+"301.005" = -20  # Dominant unpassierb. Gewässer 70 % – Fläche
+"307.000" = -20  # Unpassierbarer Sumpf – Fläche + Randlinie
+"307.001" = -20  # Unpassierbarer Sumpf – Fläche
+"307.002" = -20  # Unpassierbarer Sumpf (min.)
+"410.002" = -20  # Hecke (undurchdringbar)
+"509.000" = -20  # Bahngleise
+"509.001" = -20  # Bahngleise – verbotenes Gebiet
+"512.000" = -20  # Brücke / Tunnel (unpassierbar)
+"512.001" = -20  # Tunnel (min.) (unpassierbar)
+"515.000" = -20  # Unpassierbare Mauer
+"518.000" = -20  # Unpassierbarer Zaun
+"520.000" = -20  # Verbotenes Gebiet
+"520.004" = -20  # Verbotenes Gebiet – Fläche
+"521.000" = -20  # Gebäude
+"521.001" = -20  # Großes Gebäude
+"521.003" = -20  # Gebäude (min.)
+"529.000" = -20  # Markantes unpassierbares Linienobjekt
+"708.000" = -20  # Unpassierbare Begrenzung
+"709.000" = -20  # Sperrgebiet
+"709.001" = -20  # Sperrgebiet – gestrichelte Randlinie
+"709.003" = -20  # Sperrgebiet – durchgezogene Randlinie
+"711.000" = -20  # Verbotene Strecke
+"711.001" = -20  # Verbotene Strecke (Linie)

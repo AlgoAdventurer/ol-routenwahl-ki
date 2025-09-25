@@ -1,0 +1,76 @@
+# importieren der benötigten Bibliotheken
+import numpy as np
+import matplotlib.pyplot as plt
+from PIL import Image
+from pathlib import Path
+
+
+def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, main_matrix=None):
+    # Liste für alle Pfade
+    main_path = []
+
+    # Laden der Resultate über alle Kontrollpunkte aus den npy-Dateien
+    for control_number in range(controls_count):
+        # versuche zuerst den optimalen Pfad zu laden, falls nicht vorhanden, lade den random Pfad
+        path_file = Path(temp_dir) / f"path_control_{control_number}_optimal.npy"
+        if not path_file.exists():
+            print(f"Optimaler Pfad für Kontrollpunkt {control_number} nicht gefunden.")
+            path_file = Path(temp_dir) / f"path_control_{control_number}_random.npy"
+        # wenn immer noch nicht vorhanden, überspringe diesen Kontrollpunkt
+        if not path_file.exists():
+            print(f"Random Pfad für Kontrollpunkt {control_number} nicht gefunden.")
+            continue
+        path = np.load(path_file)
+        if path is not None and len(path) > 0:
+            main_path.append(path)
+
+    # Aus allen Pfaden einen einzigen Gesamtpfad bilden
+    single_path = []
+    for i, p in enumerate(main_path):
+        # nur x,y verwenden (erste beiden Spalten)
+        xy = p[:, :2]
+        # Duplikate an den Übergängen vermeiden
+        if i < len(main_path) - 1 and len(xy) > 0:
+            xy = xy[:-1]
+        # zu Liste hinzufügen
+        single_path.extend(map(tuple, xy))
+
+    # Hintergrundbild laden und anpassen
+    try:
+        img = Image.open(main_png).convert("RGB")
+        h, w = main_matrix.shape
+        if img.size != (w, h):
+            print(f"Skaliere Bild von {img.size} → {(w, h)}")
+            img = img.resize((w, h), Image.NEAREST)
+        img = np.asarray(img)
+    except Exception as e:
+        print(f"Hintergrundbild konnte nicht geladen werden: {e}")
+        img = None
+
+    # Anzeige vorbereiten
+    plt.figure(figsize=(6, 6))
+    if img is not None:
+        plt.imshow(img, origin="upper")
+    else:
+        plt.imshow(np.zeros((main_matrix.shape[0], main_matrix.shape[1], 3), dtype=np.uint8), origin="upper")
+
+    plt.grid(color="gray", linewidth=0.3)
+    plt.gca().set_aspect("equal")
+
+    # Gesamtpfad plotten
+    if single_path:
+        xs, ys = zip(*single_path)
+        plt.plot(ys, xs, "-r", linewidth=2, label="gesamter Weg")
+        plt.scatter(ys[0],  xs[0],  c="lime", s=100, marker="o", label="Start")
+        plt.scatter(ys[-1], xs[-1], c="red",  s=120, marker="*", label="Ziel")
+
+    # Titel, Legende, Layout
+    plt.title("Alle Kontrollpunkte")
+    plt.legend(loc="upper right", fontsize="small")
+    plt.tight_layout()
+
+    # Abspeichern der Grafik
+    filename = Path(output_dir) / img_name
+    plt.savefig(filename, format="png", dpi=300, bbox_inches="tight")
+
+    plt.close()
