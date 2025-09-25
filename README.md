@@ -140,6 +140,52 @@ python main.py
 - Bei leeren PNG-Ordnern oder nicht parsbaren SVGs prüfen: Extraktion erfolgreich? TOML-Zuordnungen korrekt? XML valide?
 
 
+## Nutzung von KI-Tools
+
+Einige Codeabschnitte in diesem Repository wurden mit Unterstützung von **ChatGPT o4-mini** generiert.  
+Die Prompts wurden jeweils so formuliert, dass sie den spezifischen Anforderungen des Projekts entsprechen.  
+Kleinere Anpassungen und Erweiterungen wurden eigenständig vorgenommen.  
+
+### Übersicht der generierten Skripte
+
+1. **SVG-Extraktion**  
+   Python-Skript zur Extraktion von Elementen mit `id`-Attribut aus einer SVG-Datei, Generierung separater SVG-Dateien für jedes relevante Element.  
+
+2. **SVG-Kombination**  
+   Python-Skript zum Zusammenführen mehrerer SVG-Dateien in Gruppen gemäss einer `toml`-Datei.  
+
+3. **SVG-Konvertierung**  
+   Python-Skript zur parallelen Umwandlung von SVG-Dateien in PNG mithilfe von Inkscape.  
+
+4. **Kontrollpunkt-Auftrennung**  
+   Python-Skript zur Erkennung und Aufteilung von Kontrollkreisen in Einzeldarstellungen gemäss `controls.toml`.  
+
+5. **Interaktive Auswahl**  
+   Python-Skript zur interaktiven Auswahl von Start-, Ziel- und Kontrollpunkten in einem PNG-Bild mittels Klicks.  
+
+6. **PNG-Zusammenführung**  
+   Python-Skript zur Kombination mehrerer PNG-Dateien in eine CSV-Matrix.  
+
+---
+
+### Dokumentation der Prompts
+
+Zur Nachvollziehbarkeit sind die verwendeten Prompts hier dokumentiert:
+
+- **SVG-Extraktion (07.07.2025):** Erstelle ein Python-Skript, das eine SVG-Datei einliest und alle darin enthaltenen Elemente mit einem `id`-Attribut extrahiert. Jedes Element soll in eine eigene neue SVG-Datei geschrieben werden, wobei der SVG-Header erhalten bleibt. Verwende BeautifulSoup zum Parsen und filtere irrelevante IDs.  
+
+- **SVG-Kombination (09.07.2025):** Erstelle ein Python-Skript, das mehrere SVG-Dateien gruppiert und kombiniert. Die Gruppierung erfolgt anhand eines numerischen Präfixes im Dateinamen. Attribute aus `<g>`-Elementen werden rekursiv auf Kind-Elemente übertragen.  
+
+- **SVG-Konvertierung (08.08.2025):** Erstelle ein Python-Skript, das alle SVG-Dateien in einem Verzeichnis parallel in PNG-Dateien konvertiert. Nutze dazu Inkscape und multiprocessing.  
+
+- **Kontrollpunkt-Auftrennung (06.08.2025):** Erstelle ein Python-Skript, das SVG-Dateien gemäss einer `controls.toml`-Datei verarbeitet. Kontrollkreise werden in Einzeldarstellungen aufgeteilt und separat gespeichert.  
+
+- **Interaktive Auswahl (07.08.2025):** Erstelle ein Python-Skript, das es erlaubt, per Mausklick Startpunkt, Zielpunkt und Kontrollpunkte in einem PNG-Bild auszuwählen. Nutze matplotlib und PIL.  
+
+- **PNG-Zusammenführung (08.08.2025):** Erstelle ein Python-Skript, das mehrere PNG-Dateien mit numerischen Dateinamen in ein einziges 2D-Numpy-Array kombiniert und als CSV speichert.  
+
+
+
 ## Lizenz
 
 Dieses Projekt ist Teil einer Maturaarbeit. Nutzung zu Forschungs-/Lernzwecken ist unter Angabe des Autors erwünscht; kläre Rechte an genutzten Karten/SVGs separat.
