@@ -34,6 +34,11 @@ python -m venv .venv
 
 Hinweis: `tkinter` wird für Dateidialoge genutzt und ist bei der Standard-Python-Installation für Windows i. d. R. enthalten.
 
+Nutzung:
+```bash
+.venv\\Scripts\\Activate.ps1
+python .\main.py
+```
 
 ## Projektstruktur (wichtigste Dateien)
 
