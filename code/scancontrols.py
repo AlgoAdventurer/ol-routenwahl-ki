@@ -18,6 +18,37 @@ def _parse_safe_svg(svg_path: str) -> ET.Element:
         raise ValueError(f"SVG enthält unzulässige DOCTYPE/ENTITY-Deklarationen: {svg_path}")
     return ET.fromstring(content)
 
+
+def _has_active_stroke(elem: ET.Element) -> bool:
+    stroke_attr = elem.get("stroke", "").strip().lower()
+    if stroke_attr and stroke_attr != "none":
+        return True
+    style = elem.get("style", "")
+    for decl in style.split(";"):
+        if ":" not in decl:
+            continue
+        k, v = decl.split(":", 1)
+        if k.strip().lower() == "stroke":
+            val = v.strip().lower()
+            return bool(val and val != "none")
+    return False
+
+
+def _text_coords(te: ET.Element) -> tuple[float, float]:
+    raw_x = te.get("x")
+    raw_y = te.get("y")
+    if raw_x is None or raw_y is None:
+        for child in te.iter():
+            if child is te:
+                continue
+            if raw_x is None and child.get("x") is not None:
+                raw_x = child.get("x")
+            if raw_y is None and child.get("y") is not None:
+                raw_y = child.get("y")
+    x_token = (raw_x or "0").replace(",", " ").split()[0]
+    y_token = (raw_y or "0").replace(",", " ").split()[0]
+    return (float(x_token), float(y_token))
+
 def copy_svgs(temp_dir: str, current_dir: str) -> None:
     # 1) TOML-Datei laden
     filelist_dir = os.path.join(current_dir, "filelist")
@@ -87,13 +118,12 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
             ns = root.tag[1:root.tag.find("}")] if root.tag.startswith("{") else ""
             text_tag = f"{{{ns}}}text" if ns else "text"
             for te in root.findall(f".//{text_tag}"):
-                txt = (te.text or "").strip()
+                txt = "".join(te.itertext()).strip()
                 try:
                     lbl = int(txt)
-                    x = float(te.get("x", 0))
-                    y = float(te.get("y", 0))
+                    x, y = _text_coords(te)
                     number_positions.append((lbl, x, y))
-                except ValueError:
+                except (ValueError, IndexError):
                     continue
             number_positions.sort(key=lambda t: t[0])
             break
@@ -104,6 +134,32 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
         if not xs or not ys:
             return (0.0, 0.0)
         return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+
+    def element_center(elem: ET.Element, path_tag: str, ns: str) -> tuple[float, float]:
+        p = elem if elem.tag == path_tag else elem.find(f".//{path_tag}")
+        if p is not None and p.get("d"):
+            return bbox_center(p.get("d", ""))
+        circle_tag = f"{{{ns}}}circle" if ns else "circle"
+        ellipse_tag = f"{{{ns}}}ellipse" if ns else "ellipse"
+        for shape_tag in (circle_tag, ellipse_tag):
+            sh = elem if elem.tag == shape_tag else elem.find(f".//{shape_tag}")
+            if sh is not None and sh.get("cx") is not None and sh.get("cy") is not None:
+                try:
+                    return (float(sh.get("cx", "0")), float(sh.get("cy", "0")))
+                except ValueError:
+                    pass
+        rect_tag = f"{{{ns}}}rect" if ns else "rect"
+        rc = elem if elem.tag == rect_tag else elem.find(f".//{rect_tag}")
+        if rc is not None and rc.get("x") is not None and rc.get("y") is not None:
+            try:
+                rx = float(rc.get("x", "0"))
+                ry = float(rc.get("y", "0"))
+                rw = float(rc.get("width", "0"))
+                rh = float(rc.get("height", "0"))
+                return (rx + rw / 2, ry + rh / 2)
+            except ValueError:
+                pass
+        return (0.0, 0.0)
 
     # globaler Zähler fuer controlX-Dateien
     control_counter = 0
@@ -141,15 +197,25 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
             top = root.find(g_tag)
             if top is None:
                 continue
-            stroke = next((c for c in top.findall(g_tag) if "stroke" in c.attrib), None)
+            stroke = next((c for c in top.findall(g_tag) if _has_active_stroke(c)), None)
+            if stroke is None:
+                stroke = next(
+                    (c for c in top.findall(f".//{g_tag}") if _has_active_stroke(c) and len(list(c)) > 0),
+                    None,
+                )
+            if stroke is None and _has_active_stroke(top):
+                stroke = top
             if stroke is None:
                 continue
             objs = stroke.findall(g_tag)
+            if not objs:
+                circle_tag = f"{{{ns}}}circle" if ns else "circle"
+                ellipse_tag = f"{{{ns}}}ellipse" if ns else "ellipse"
+                objs = [c for c in list(stroke) if c.tag in (path_tag, circle_tag, ellipse_tag)]
+            if not objs:
+                continue
             # Zentren berechnen
-            centers = []
-            for o in objs:
-                p = o.find(f".//{path_tag}")
-                centers.append(bbox_center(p.get("d", "")) if p is not None else (0, 0))
+            centers = [element_center(o, path_tag, ns) for o in objs]
             # Reihenfolge bestimmen
             if number_positions:
                 mapping = []

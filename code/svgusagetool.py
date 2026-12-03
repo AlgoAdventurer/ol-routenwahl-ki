@@ -29,6 +29,26 @@ def _parse_inline_style(style: str) -> dict[str, str]:
     return parsed
 
 
+SHAPE_TAGS = {
+    'path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line', 'text', 'tspan'
+}
+NON_RENDERABLE_CONTAINERS = {'defs', 'clippath', 'mask', 'pattern', 'symbol', 'metadata'}
+
+
+def _format_inline_style(style_map: dict[str, str]) -> str:
+    return ';'.join(f'{k}:{v}' for k, v in style_map.items())
+
+
+def _collect_non_renderable(root: ET.Element) -> set[int]:
+    skipped: set[int] = set()
+    for elem in root.iter():
+        tag = elem.tag.split('}')[-1].lower()
+        if tag in NON_RENDERABLE_CONTAINERS:
+            for desc in elem.iter():
+                skipped.add(id(desc))
+    return skipped
+
+
 def propagate_group_styles(root: ET.Element) -> None:
     """
     Überträgt fill-/stroke-/style-Attribute von <g>-Elementen
@@ -38,16 +58,16 @@ def propagate_group_styles(root: ET.Element) -> None:
     for g in list(root.findall('.//{*}g')):
         grp_fill   = g.get('fill', '')
         grp_stroke = g.get('stroke', '')
-        grp_style  = g.get('style', '')
+        grp_style  = _parse_inline_style(g.get('style', ''))
         # Für alle Nachfahren (außer sich selbst) die Gruppen-Styles
         for child in list(g.iter()):
             if child is g:
                 continue
-            # style zusammenführen
-            existing = child.get('style', '')
-            merged  = ';'.join(filter(None, [grp_style, existing]))
-            if merged:
-                child.set('style', merged)
+            # style zusammenführen (Kind-Deklarationen haben Vorrang)
+            if grp_style:
+                merged_map = dict(grp_style)
+                merged_map.update(_parse_inline_style(child.get('style', '')))
+                child.set('style', _format_inline_style(merged_map))
             # inline-Attribute übertragen, falls nicht vorhanden
             if grp_fill and child.get('fill') in (None, ''):
                 child.set('fill', grp_fill)
@@ -132,9 +152,14 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
             # --- Neuer Schritt: Grupp-Stile übernehmen ---
             propagate_group_styles(root)
 
-            # Normiere Elemente
+            # Normiere nur echte Zeichen-Elemente ausserhalb von <defs>/<clipPath>/<mask>
+            non_renderable = _collect_non_renderable(root)
             for elem in root.iter():
+                if id(elem) in non_renderable:
+                    continue
                 tag = elem.tag.split('}')[-1].lower()
+                if tag not in SHAPE_TAGS:
+                    continue
                 orig_fill   = elem.get('fill', '').strip().lower()
                 orig_stroke = elem.get('stroke', '').strip().lower()
                 style_map   = _parse_inline_style(elem.get('style', ''))
@@ -144,24 +169,30 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
 
                 is_stroke = effective_stroke not in ('', 'none')
                 is_fill   = effective_fill not in ('', 'none')
+                explicitly_hidden = effective_fill == 'none' and effective_stroke == 'none'
 
                 # Linien-Tags immer als reine Stroke-Elemente behandeln
                 if tag in line_tags:
                     is_stroke = True
                     is_fill   = False
+                    explicitly_hidden = False
 
                 # Entferne alle typischen Attribute
                 for a in ['fill', 'stroke', 'style', 'opacity', 'display', 'visibility']:
                     elem.attrib.pop(a, None)
 
                 # Setze neu je nach Typ
-                if is_stroke and not is_fill:
+                if explicitly_hidden:
+                    elem.set('fill', 'none')
+                    elem.set('stroke', 'none')
+                elif is_stroke and not is_fill:
                     elem.set('fill', 'none')
                     elem.set('stroke', 'black')
+                    elem.set('opacity', '1')
                 else:
                     elem.set('fill', 'black')
                     elem.set('stroke', 'black')
-                elem.set('opacity', '1')
+                    elem.set('opacity', '1')
 
             # Kombinieren ins Ergebnis-SVG
             if combined_root is None:
