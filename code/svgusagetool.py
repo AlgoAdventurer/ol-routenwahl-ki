@@ -4,8 +4,17 @@ import os
 import re
 import tomllib
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 PREFIX_RE = re.compile(r"(-?\d+\.\d+)")
+DOCTYPE_ENTITY_RE = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+
+
+def _parse_safe_svg(svg_path: str) -> ET.Element:
+    content = Path(svg_path).read_text(encoding="utf-8")
+    if DOCTYPE_ENTITY_RE.search(content):
+        raise ValueError(f"SVG enthält unzulässige DOCTYPE/ENTITY-Deklarationen: {svg_path}")
+    return ET.fromstring(content)
 
 def propagate_group_styles(root: ET.Element) -> None:
     """
@@ -93,13 +102,12 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
         combined_root = None
         combined_tree = None
 
-        for i, fname in enumerate(sorted(files)):
+        for fname in sorted(files):
             path = os.path.join(svg_in, fname)
             try:
-                tree = ET.parse(path)
-                root = tree.getroot()
-            except ET.ParseError:
-                print(f"Parse-Fehler: {path}")
+                root = _parse_safe_svg(path)
+            except (ET.ParseError, ValueError, OSError) as exc:
+                print(f"Parse-Fehler ({exc}): {path}")
                 continue
 
             # --- Neuer Schritt: Grupp-Stile übernehmen ---
@@ -134,14 +142,11 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
                 elem.set('opacity', '1')
 
             # Kombinieren ins Ergebnis-SVG
-            if i == 0:
+            if combined_root is None:
                 combined_tree = ET.ElementTree(ET.Element(root.tag, root.attrib))
                 combined_root = combined_tree.getroot()
-                for c in list(root):
-                    combined_root.append(c)
-            else:
-                for c in list(root):
-                    combined_root.append(c)
+            for c in list(root):
+                combined_root.append(c)
 
         # 7) Schreiben, falls etwas kombiniert wurde
         if combined_root is not None:

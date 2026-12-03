@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from bs4 import BeautifulSoup
+import copy
 import re
 
 RESERVED_WIN_NAMES = {
@@ -53,7 +54,7 @@ def extract_svg_objects(svg_path, temp_dir):
     for el_id, el in filtered_elements.items():
         new_soup = BeautifulSoup(features="xml")
         new_svg = new_soup.new_tag("svg", **svg_attrs)
-        new_svg.append(el)
+        new_svg.append(copy.copy(el))
         new_soup.append(new_svg)
 
         safe_filename = _sanitize_filename(el_id)

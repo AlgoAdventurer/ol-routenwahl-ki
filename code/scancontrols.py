@@ -7,6 +7,16 @@ import xml.etree.ElementTree as ET
 import copy
 import re
 import math
+from pathlib import Path
+
+DOCTYPE_ENTITY_RE = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+
+
+def _parse_safe_svg(svg_path: str) -> ET.Element:
+    content = Path(svg_path).read_text(encoding="utf-8")
+    if DOCTYPE_ENTITY_RE.search(content):
+        raise ValueError(f"SVG enthält unzulässige DOCTYPE/ENTITY-Deklarationen: {svg_path}")
+    return ET.fromstring(content)
 
 def copy_svgs(temp_dir: str, current_dir: str) -> None:
     # 1) TOML-Datei laden
@@ -29,14 +39,16 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
     controls_dir = os.path.join(temp_dir, "controls")
     os.makedirs(controls_dir, exist_ok=True)
 
+    input_dir_resolved = Path(input_dir).resolve()
+
     def resolve_input_svg(name: str) -> str | None:
         """Findet eine Datei in input_dir.
-        1) Direkter Treffer
+        1) Direkter Treffer (nur innerhalb von input_dir)
         2) Fallback: Suche nach erster Zahl wie 701.000 im Namen und gleiche beliebige Datei, die diese Zahl enthält
         """
-        direct = os.path.join(input_dir, name)
-        if os.path.isfile(direct):
-            return direct
+        direct = (input_dir_resolved / name).resolve()
+        if direct.is_relative_to(input_dir_resolved) and direct.is_file():
+            return str(direct)
         m = re.search(r"-?\d+\.\d+", name)
         if m:
             token = m.group(0)
@@ -71,8 +83,7 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
             path = resolve_input_svg(name)
             if not path or not os.path.isfile(path):
                 continue
-            tree = ET.parse(path)
-            root = tree.getroot()
+            root = _parse_safe_svg(path)
             ns = root.tag[1:root.tag.find("}")] if root.tag.startswith("{") else ""
             text_tag = f"{{{ns}}}text" if ns else "text"
             for te in root.findall(f".//{text_tag}"):
@@ -99,6 +110,8 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
 
     # 4) Dateien verarbeiten
     for name, action in files_mapping.items():
+        if not isinstance(action, str):
+            continue
         mode = action.strip().lower()
         src = resolve_input_svg(name)
 
@@ -120,8 +133,7 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
         if mode == "controls":
             if not (src and os.path.isfile(src)):
                 continue
-            tree = ET.parse(src)
-            root = tree.getroot()
+            root = _parse_safe_svg(src)
             ns = root.tag[1:root.tag.find("}")] if root.tag.startswith("{") else ""
             g_tag = f"{{{ns}}}g" if ns else "g"
             path_tag = f"{{{ns}}}path" if ns else "path"
