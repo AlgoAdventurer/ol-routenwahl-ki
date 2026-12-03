@@ -321,3 +321,185 @@ def test_saveresults_and_showresults_edge_cases(tmp_path):
     showresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, None, 2, show=False)
     assert (out_dir / "all_controls.png").exists()
 
+
+def test_scancontrols_reads_tspan_numbers_and_nested_style_stroke_groups(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    (tmp_path / "filelist" / "controls.toml").write_text(
+        '[files]\n'
+        '"704.000_numbers.svg" = "numbers"\n'
+        '"703.000_controls.svg" = "controls"\n'
+        '"701.000_start.svg" = "start"\n',
+        encoding="utf-8",
+    )
+    # Inkscape-style <text><tspan> numbers placed at (90, 10) for #1 and (10, 10) for #2
+    (tmp_path / "output_svgs" / "704.000_numbers.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<text><tspan x="90" y="10">1</tspan></text>'
+        '<text x="10" y="10"><tspan>2</tspan></text>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    # Nested <g> with inline style="stroke:#a020f0" and reversed geometric order
+    (tmp_path / "output_svgs" / "703.000_controls.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        "<g><g id=\"layer\"><g style=\"fill:none; stroke: #a020f0\">"
+        '<g id="left_ctrl"><circle cx="10" cy="10" r="4"/></g>'
+        '<g id="right_ctrl"><path d="M 88 8 L 92 12"/></g>'
+        "</g></g></g></svg>",
+        encoding="utf-8",
+    )
+    (tmp_path / "output_svgs" / "701.000_start.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><polygon points="0,0 4,4 0,4"/></svg>',
+        encoding="utf-8",
+    )
+
+    count = scancontrols.count_controls(str(tmp_path), str(tmp_path))
+    assert count == 3  # start.svg + control1.svg + control2.svg
+    ctrl1 = (tmp_path / "controls" / "control1.svg").read_text(encoding="utf-8")
+    ctrl2 = (tmp_path / "controls" / "control2.svg").read_text(encoding="utf-8")
+    # Control #1 is near (90, 10) -> right_ctrl; Control #2 is near (10, 10) -> left_ctrl
+    assert "right_ctrl" in ctrl1
+    assert "left_ctrl" in ctrl2
+
+
+def test_svgusagetool_only_normalizes_renderable_shapes_and_preserves_hidden_elements(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "filelist" / "filelist.toml").write_text(
+        '[files]\n"505.000" = -1.2\n',
+        encoding="utf-8",
+    )
+    out_svgs = tmp_path / "output_svgs"
+    out_svgs.mkdir()
+    (out_svgs / "505.000_layer.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<defs><clipPath id="clip1"><rect id="clip_rect" width="10" height="10"/></clipPath></defs>'
+        '<g id="stroke_grp" fill="none" stroke="#111">'
+        '<path id="road" d="M 0 0 L 10 0"/>'
+        '<path id="ghost" style="fill: none; stroke: none" d="M 0 5 L 10 5"/>'
+        "</g></svg>",
+        encoding="utf-8",
+    )
+
+    svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring((tmp_path / "combined_svgs" / "1_2.svg").read_text(encoding="utf-8"))
+    by_id = {el.get("id"): el for el in root.iter() if el.get("id")}
+
+    # Container tags <svg> and <g> must NOT get fill="black"
+    assert root.get("fill") is None
+    assert by_id["stroke_grp"].get("fill") is None
+    # <defs>/<clipPath> shapes must remain untouched
+    assert by_id["clip_rect"].get("fill") is None
+    # Stroke path stays stroke-only, hidden path stays hidden
+    assert by_id["road"].get("fill") == "none"
+    assert by_id["road"].get("stroke") == "black"
+    assert by_id["ghost"].get("fill") == "none"
+    assert by_id["ghost"].get("stroke") == "none"
+
+
+def test_full_pipeline_end_to_end(tmp_path, monkeypatch):
+    """End-to-end integration test across all pipeline stages without requiring Inkscape/Tk."""
+    project_dir = tmp_path / "project"
+    temp_dir = tmp_path / "temp"
+    out_dir = tmp_path / "out"
+    (project_dir / "filelist").mkdir(parents=True)
+    temp_dir.mkdir()
+    out_dir.mkdir()
+
+    # Minimal TOML mappings for terrain layers and controls
+    (project_dir / "filelist" / "filelist.toml").write_text(
+        '[files]\n"501.000_road" = -0.8\n"201.000_wall" = -20.0\n',
+        encoding="utf-8",
+    )
+    (project_dir / "filelist" / "controls.toml").write_text(
+        '[files]\n"701.000_start" = "start"\n"706.000_finish" = "finish"\n"703.000_controls" = "controls"\n',
+        encoding="utf-8",
+    )
+
+    # Synthetic map SVG with road layer, impassable wall layer, start, finish and one control
+    map_svg = tmp_path / "map.svg"
+    map_svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="5" height="5">'
+        '<g id="501.000_road"><line x1="0" y1="0" x2="4" y2="0" stroke="#000"/></g>'
+        '<g id="201.000_wall"><rect x="2" y="1" width="1" height="3" fill="#000"/></g>'
+        '<g id="701.000_start"><polygon points="0,0 1,1 0,1"/></g>'
+        '<g id="706.000_finish"><circle cx="4" cy="4" r="1"/></g>'
+        '<g id="703.000_controls"><g stroke="#a020f0"><g><circle cx="2" cy="0" r="1"/></g></g></g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+
+    # 1. Extract objects -> output_svgs/
+    svgextractor.extract_svg_objects(map_svg, temp_dir)
+    assert (temp_dir / "output_svgs" / "501.000_road.svg").exists()
+    assert (temp_dir / "output_svgs" / "201.000_wall.svg").exists()
+
+    # 2. Combine layers -> combined_svgs/
+    svgusagetool.combine_svgs(str(temp_dir), str(project_dir))
+    assert (temp_dir / "combined_svgs" / "0_8.svg").exists()
+    assert (temp_dir / "combined_svgs" / "20_0.svg").exists()
+
+    # 3. Scan controls -> controls/
+    controls_count = scancontrols.count_controls(str(temp_dir), str(project_dir))
+    assert controls_count == 3  # start + finish + control1
+
+    # 4. Convert combined SVGs to transparent RGBA PNGs (mocking Inkscape rasterization)
+    def fake_inkscape(cmd, check=False, timeout=None):
+        in_svg = Path(cmd[1])
+        export_arg = next(a for a in cmd if str(a).startswith("--export-filename="))
+        out_png = Path(str(export_arg).removeprefix("--export-filename="))
+        img = Image.new("RGBA", (5, 5), (0, 0, 0, 0))
+        if in_svg.stem == "0_8":
+            # Fast road along top row y=0
+            for x in range(5):
+                img.putpixel((x, 0), (0, 0, 0, 255))
+        elif in_svg.stem == "20_0":
+            # Expensive wall blocking direct center column x=2, rows y=1..3
+            for y in range(1, 4):
+                img.putpixel((2, y), (0, 0, 0, 255))
+        img.save(out_png)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(svgconverter.subprocess, "run", fake_inkscape)
+    monkeypatch.setattr(svgconverter, "find_inkscape_executable", lambda: "inkscape")
+    pngs = svgconverter.convert_all_svgs(temp_dir, dpi=60, num_processes=1)
+    assert len(pngs) == 2
+
+    # 5. Rasterize PNG layers to cost matrix + CSV
+    main_csv = temp_dir / "main_map.csv"
+    main_matrix = pngtocsv.combine_pngs_to_csv(temp_dir / "output_pngs", main_csv)
+    assert main_matrix is not None
+    assert main_matrix.shape == (5, 5)
+    assert main_matrix[0, 2] == pytest.approx(-0.8)   # fast road
+    assert main_matrix[2, 2] == pytest.approx(-20.0)  # obstacle wall
+
+    # 6. Build segment matrices for Start (2,0) -> Control (0,4) -> Finish (4,4)
+    controls = [(2, 0), (0, 4), (4, 4)]
+    matrices = segment_matrices.generate_segment_matrices(main_matrix, controls, gradient=0.05, gradientStart=0.8)
+    distances = segment_matrices.calculate_distances(controls)
+    assert len(matrices) == 2
+    assert len(distances) == 2
+
+    # 7. Train RL agents for all segments
+    np.random.seed(42)
+    cycles = [max(400, int(100 * d)) for d in distances]
+    results_list = agenttrainer.train_all_agents(
+        matrices, 0.25, 0.95, cycles, temp_dir, out_dir, None, 1.03, num_processes=1
+    )
+    assert len(results_list) == 2
+    assert (temp_dir / "path_control_1_optimal.npy").exists()
+    assert (temp_dir / "path_control_2_optimal.npy").exists()
+
+    # 8. Aggregate visualization outputs (showresults headless + saveresults)
+    main_png = temp_dir / "main_image.png"
+    Image.new("RGB", (10, 10), (255, 255, 255)).save(main_png)
+    plt.close("all")
+    showresults.show_all_results(temp_dir, out_dir, main_png, len(controls), main_matrix, scale_factor=2, show=False)
+    saveresults.show_all_results(temp_dir, out_dir, main_png, len(controls), "combined_routes.png", main_matrix=main_matrix)
+
+    assert (out_dir / "all_controls.png").exists()
+    assert (out_dir / "combined_routes.png").exists()
+    assert len(plt.get_fignums()) == 0
+
+
