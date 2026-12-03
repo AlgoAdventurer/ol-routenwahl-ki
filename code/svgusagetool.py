@@ -2,7 +2,7 @@
 
 import os
 import re
-import toml
+import tomllib
 import xml.etree.ElementTree as ET
 
 PREFIX_RE = re.compile(r"(-?\d+\.\d+)")
@@ -45,7 +45,8 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
     toml_path = os.path.join(current_dir, 'filelist', 'filelist.toml')
     if not os.path.isfile(toml_path):
         raise FileNotFoundError(f'TOML nicht gefunden: {toml_path}')
-    data = toml.load(toml_path).get('files', {})
+    with open(toml_path, 'rb') as tf:
+        data = tomllib.load(tf).get('files', {})
 
     # 2) Mapping: PREFIX -> value
     prefix_map: dict[str, float] = {}

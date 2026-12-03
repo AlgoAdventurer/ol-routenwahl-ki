@@ -12,8 +12,10 @@ class Environment:
         self.envMatrix = input_matrix
 
         # Startpunkt in der Matrix suchen
-        self.StartX, self.StartY = np.where(self.envMatrix == -99)
-        self.StartX, self.StartY = int(self.StartX[0]), int(self.StartY[0])
+        start_xs, start_ys = np.where(self.envMatrix == -99)
+        if len(start_xs) == 0:
+            raise ValueError("Kein Startpunkt (-99) in der Eingabematrix gefunden.")
+        self.StartX, self.StartY = int(start_xs[0]), int(start_ys[0])
 
         self.runnerX = self.StartX
         self.runnerY = self.StartY
@@ -100,11 +102,11 @@ class Agent:
             # berechne anhand r und neuem Zustand Q-Wert für diese Aktion
             localQ = self.hatQ[xN, yN, :]
 
-            if a >= 4:
-                # wenn Aktion eine Diagonale ist, dann wird die Belohnung mit dem Distanzmultiplikator multipliziert
+            if a >= 4 and r < 0:
+                # Diagonale Bewegungskosten mit dem Distanzmultiplikator gewichten (Zielbelohnung bleibt unverändert)
                 self.hatQ[x, y, a] = self.distance_multiplier * r + var_gamma * np.max(localQ)
             else:
-                # wenn Aktion eine gerade Richtung ist, dann wird die Belohnung ohne Multiplikation mit dem Distanzmultiplikator genommen
+                # Gerade Richtung oder positive Zielbelohnung ohne Multiplikation
                 self.hatQ[x, y, a] = r + var_gamma * np.max(localQ)
             if r == 1000 : self.env.setRunner()
     
@@ -128,23 +130,23 @@ class Agent:
             
         path.append(self.env.sensors())
 
+        h, w = self.env.envMatrix.shape
+        img = np.zeros((h, w, 3), dtype=np.uint8)
         if not background_path:
             print("Kein Pfad für Hintergrundbild angegeben!")
-
-        try:
-            # Bild öffnen und in RGB konvertieren
-            img = Image.open(background_path).convert("RGB")
-            # Höhe und Breite abrufen
-            h, w = self.env.envMatrix.shape
-
-            # Bild auf die richtige Grösse bringen
-            if img.size != (w, h):
-                print(f"Skaliere Bild von {img.size} → {(w, h)}")
-                img = img.resize((w, h), Image.NEAREST) # Image.NEAREST, damit der nächste Nachbar an Pixel genommen wird und somit das Bild in einzelne scharfe Pixel umgewandelt wird
-            # Bild in numpy array umwandeln, damit es einfacher weiterverarbeitet und angezeigt werden kann
-            img = np.asarray(img)
-        except Exception as e:
-            print(f"Hintergrundbild konnte nicht geladen werden: {e}")
+        else:
+            try:
+                # Bild öffnen und in RGB konvertieren
+                with Image.open(background_path) as loaded:
+                    rgb = loaded.convert("RGB")
+                    # Bild auf die richtige Grösse bringen
+                    if rgb.size != (w, h):
+                        print(f"Skaliere Bild von {rgb.size} → {(w, h)}")
+                        rgb = rgb.resize((w, h), Image.NEAREST)
+                    # Bild in numpy array umwandeln, damit es einfacher weiterverarbeitet und angezeigt werden kann
+                    img = np.asarray(rgb)
+            except Exception as e:
+                print(f"Hintergrundbild konnte nicht geladen werden: {e}")
 
         # Anzeige
         # Grösse definieren

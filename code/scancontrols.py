@@ -68,7 +68,9 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
     number_positions = []
     for name, action in files_mapping.items():
         if isinstance(action, str) and action.strip().lower() == "numbers":
-            path = os.path.join(input_dir, name)
+            path = resolve_input_svg(name)
+            if not path or not os.path.isfile(path):
+                continue
             tree = ET.parse(path)
             root = tree.getroot()
             ns = root.tag[1:root.tag.find("}")] if root.tag.startswith("{") else ""

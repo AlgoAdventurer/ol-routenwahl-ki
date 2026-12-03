@@ -9,8 +9,8 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, m
     # Liste für alle Pfade
     main_path = []
 
-    # Laden der Resultate über alle Kontrollpunkte aus den npy-Dateien
-    for control_number in range(controls_count):
+    # Laden der Resultate über alle Segmente (1-indiziert wie in agenttrainer.py)
+    for control_number in range(1, controls_count):
         # versuche zuerst den optimalen Pfad zu laden, falls nicht vorhanden, lade den random Pfad
         path_file = Path(temp_dir) / f"path_control_{control_number}_optimal.npy"
         if not path_file.exists():
@@ -36,23 +36,27 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, m
         single_path.extend(map(tuple, xy))
 
     # Hintergrundbild laden und anpassen
+    img = None
     try:
-        img = Image.open(main_png).convert("RGB")
-        h, w = main_matrix.shape
-        if img.size != (w, h):
-            print(f"Skaliere Bild von {img.size} → {(w, h)}")
-            img = img.resize((w, h), Image.NEAREST)
-        img = np.asarray(img)
+        with Image.open(main_png) as loaded:
+            rgb = loaded.convert("RGB")
+            if main_matrix is not None:
+                h, w = main_matrix.shape
+                if rgb.size != (w, h):
+                    print(f"Skaliere Bild von {rgb.size} → {(w, h)}")
+                    rgb = rgb.resize((w, h), Image.NEAREST)
+            img = np.asarray(rgb)
     except Exception as e:
         print(f"Hintergrundbild konnte nicht geladen werden: {e}")
-        img = None
 
     # Anzeige vorbereiten
     plt.figure(figsize=(6, 6))
     if img is not None:
         plt.imshow(img, origin="upper")
-    else:
+    elif main_matrix is not None:
         plt.imshow(np.zeros((main_matrix.shape[0], main_matrix.shape[1], 3), dtype=np.uint8), origin="upper")
+    else:
+        plt.imshow(np.zeros((10, 10, 3), dtype=np.uint8), origin="upper")
 
     plt.grid(color="gray", linewidth=0.3)
     plt.gca().set_aspect("equal")

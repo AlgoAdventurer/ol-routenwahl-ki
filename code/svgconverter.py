@@ -29,16 +29,18 @@ def _convert_single_svg(svg_path, png_path, inkscape_path, dpi=300):
     """
     Konvertiert eine einzelne SVG-Datei zu PNG mit dem angegebenen Inkscape-Pfad.
     """
+    resolved_svg = Path(svg_path).resolve()
+    resolved_png = Path(png_path).resolve()
     try:
         subprocess.run([
             inkscape_path,
-            str(svg_path),
+            str(resolved_svg),
             "--export-type=png",
-            f"--export-filename={png_path}",
-            f"--export-dpi={dpi}"
+            f"--export-filename={resolved_png}",
+            f"--export-dpi={int(dpi)}"
         ], check=True)
     except subprocess.CalledProcessError as e:
-        print(f"Fehler bei {svg_path.name}: {e}")
+        print(f"Fehler bei {resolved_svg.name}: {e}")
 
 def convert_all_svgs(temp_dir, dpi, num_processes=None):
     """

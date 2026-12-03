@@ -98,7 +98,7 @@ if __name__ == "__main__":
     print(f"Ausgewählte Kontrollpunkte: {control_coords}")
 
     # erstellen der CSV-Dateien und Matrizen für die einzelnen Kontrollpunkte
-    matrices = segmat.generate_segment_matrices(main_matrix, control_coords, gradient = 0.01, gradientStart = 0.8)
+    matrices = segmat.generate_segment_matrices(main_matrix, control_coords, gradient=gradient, gradientStart=gradientStart)
     print(f"Erstellte Matrizen: {len(matrices)}")
 
     # Berechnen der Distanzen zwischen den Kontrollpunkten

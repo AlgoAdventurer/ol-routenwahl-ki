@@ -9,8 +9,8 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix
     # Liste für alle Pfade
     main_path = []
 
-    # Laden der Resultate über alle Kontrollpunkte aus den npy-Dateien
-    for control_number in range(controls_count):
+    # Laden der Resultate über alle Segmente (1-indiziert wie in agenttrainer.py)
+    for control_number in range(1, controls_count):
         # versuche zuerst den optimalen Pfad zu laden, falls nicht vorhanden, lade den random Pfad
         path_file = Path(temp_dir) / f"path_control_{control_number}_optimal.npy"
         if not path_file.exists():
