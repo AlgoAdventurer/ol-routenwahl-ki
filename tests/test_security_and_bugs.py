@@ -1,3 +1,4 @@
+import subprocess
 import sys
 from pathlib import Path
 import numpy as np
@@ -12,8 +13,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from code.reinforcementlearning import Environment, Agent
-from code import pngtocsv, saveresults, scancontrols, segment_matrices, showresults, svgextractor, svgusagetool
+from code.reinforcementlearning import Environment, Agent, train_agent
+from code import agenttrainer, pngtocsv, saveresults, scancontrols, segment_matrices, showresults, svgconverter, svgextractor, svgusagetool
 
 
 def test_environment_missing_start_raises_value_error():
@@ -178,4 +179,145 @@ def test_pngtocsv_overlays_layers_and_returns_matrix(tmp_path):
     assert mat[0, 0] == pytest.approx(-0.8)  # higher layer overrides -20
     assert mat[1, 1] == pytest.approx(-20.0)
     assert mat[0, 1] == pytest.approx(-1.0)
+
+
+def test_pngtocsv_composites_transparent_rgba_onto_white(tmp_path):
+    png_dir = tmp_path / "pngs"
+    png_dir.mkdir()
+    # Inkscape-like transparent RGBA PNG: transparent black (0,0,0,0) must stay background, not turn black
+    rgba = Image.new("RGBA", (2, 2), (0, 0, 0, 0))
+    rgba.putpixel((1, 0), (0, 0, 0, 255))
+    rgba.save(png_dir / "20.png")
+
+    csv_path = tmp_path / "nested" / "out.csv"
+    mat = pngtocsv.combine_pngs_to_csv(png_dir, csv_path, background=-1.0)
+    assert mat is not None
+    assert csv_path.exists()
+    assert mat[0, 1] == pytest.approx(-20.0)
+    assert mat[0, 0] == pytest.approx(-1.0)
+    assert mat[1, 0] == pytest.approx(-1.0)
+    assert mat[1, 1] == pytest.approx(-1.0)
+
+
+def test_agenttrainer_guards_and_single_segment_training(tmp_path):
+    assert agenttrainer.train_all_agents([], 0.1, 1.0, [], tmp_path, tmp_path, None, 1.03, num_processes=4) == []
+
+    mat = np.full((3, 3), -1.0)
+    mat[0, 0] = -99.0
+    mat[0, 1] = 1000.0
+
+    with pytest.raises(ValueError, match="Zu wenige Trainingszyklen"):
+        agenttrainer.train_all_agents([mat, mat], 0.1, 1.0, [10], tmp_path, tmp_path, None, 1.03)
+
+    with pytest.raises(ValueError, match=">= 0"):
+        agenttrainer.train_all_agents([mat], 0.1, 1.0, [-5], tmp_path, tmp_path, None, 1.03)
+
+    np.random.seed(0)
+    res = agenttrainer.train_all_agents(
+        [mat], 0.5, 1.0, [150], tmp_path / "temp", tmp_path / "out", None, 1.03, num_processes=8
+    )
+    assert res == [{"idx": 0, "control": "control_1"}]
+    assert (tmp_path / "temp" / "control_1.npy").exists()
+    assert any((tmp_path / "out").glob("control_1_*.png"))
+
+
+def test_train_agent_sanitizes_control_number_and_blocks_traversal(tmp_path):
+    mat = np.full((3, 3), -1.0)
+    mat[0, 0] = -99.0
+    mat[0, 1] = 1000.0
+    temp_dir = tmp_path / "temp"
+    out_dir = tmp_path / "out"
+
+    np.random.seed(1)
+    train_agent(mat, 0.5, 1.0, 150, temp_dir, out_dir, None, "../../escape", 1.03)
+    assert (temp_dir / "escape.npy").exists()
+    assert not (tmp_path / "escape.npy").exists()
+
+    # Numeric control_number must also work without TypeError
+    train_agent(mat, 0.5, 1.0, 150, temp_dir, out_dir, None, 7, 1.03)
+    assert (temp_dir / "7.npy").exists()
+
+    with pytest.raises(ValueError, match="Ungültiger Kontrollpunkt-Name"):
+        train_agent(mat, 0.2, 1.0, 5, temp_dir, out_dir, None, "..", 1.03)
+
+
+def test_svgconverter_validates_dpi_passes_timeout_and_propagates_failures(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="DPI"):
+        svgconverter._convert_single_svg(tmp_path / "a.svg", tmp_path / "a.png", "inkscape", dpi=0)
+
+    calls = []
+
+    def fake_run(cmd, check=False, timeout=None):
+        calls.append((cmd, check, timeout))
+        if "timeout.svg" in cmd[1]:
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
+        if "fail.svg" in cmd[1]:
+            raise subprocess.CalledProcessError(returncode=1, cmd=cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(svgconverter.subprocess, "run", fake_run)
+    monkeypatch.setattr(svgconverter, "find_inkscape_executable", lambda: "inkscape")
+
+    combined = tmp_path / "combined_svgs"
+    combined.mkdir()
+    assert svgconverter.convert_all_svgs(tmp_path, dpi=60, num_processes=1) == []
+
+    (combined / "ok.svg").write_text("<svg/>", encoding="utf-8")
+    out = svgconverter.convert_all_svgs(tmp_path, dpi=60, num_processes=4, timeout=45)
+    assert len(out) == 1
+    assert calls[-1][2] == 45
+    assert Path(calls[-1][0][1]).is_absolute()
+
+    (combined / "timeout.svg").write_text("<svg/>", encoding="utf-8")
+    (combined / "fail.svg").write_text("<svg/>", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="2 von 3"):
+        svgconverter.convert_all_svgs(tmp_path, dpi=60, num_processes=1, timeout=10)
+
+
+def test_svgusagetool_parses_css_style_whitespace_and_ignores_non_numeric_toml(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "filelist" / "filelist.toml").write_text(
+        '[files]\n"505.000" = -1.5\n"506.000" = true\n"507.000" = "bad"\n',
+        encoding="utf-8",
+    )
+    out_svgs = tmp_path / "output_svgs"
+    out_svgs.mkdir()
+    (out_svgs / "505.000_paths.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<path id="line_only" style="fill: none; stroke: #222" d="M0 0 L10 10"/>'
+        '<path id="filled_only" style="fill: #ff0000; stroke: none" d="M0 0 L10 0 L10 10 Z"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+    combined_xml = (tmp_path / "combined_svgs" / "1_5.svg").read_text(encoding="utf-8")
+    assert 'id="line_only"' in combined_xml
+    assert 'id="filled_only"' in combined_xml
+    # Verify line_only kept fill="none" and filled_only kept fill="black"
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(combined_xml)
+    by_id = {el.get("id"): el for el in root.iter() if el.get("id")}
+    assert by_id["line_only"].get("fill") == "none"
+    assert by_id["line_only"].get("stroke") == "black"
+    assert by_id["filled_only"].get("fill") == "black"
+    assert not (tmp_path / "combined_svgs" / "True.svg").exists()
+
+
+def test_saveresults_and_showresults_edge_cases(tmp_path):
+    out_dir = tmp_path / "sub_out"
+    # Empty path (no npy files) should not fail; traversal filename stays inside out_dir
+    saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "../escaped.png", main_matrix=None)
+    assert (out_dir / "escaped.png").exists()
+    assert not (tmp_path / "escaped.png").exists()
+
+    with pytest.raises(ValueError, match="Ausgabedateiname"):
+        saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "..", main_matrix=None)
+
+    with pytest.raises(ValueError, match="scale_factor"):
+        showresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, None, 0, show=False)
+
+    # Malformed 1D path array must be skipped safely
+    np.save(tmp_path / "path_control_1_optimal.npy", np.array([1, 2, 3]))
+    showresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, None, 2, show=False)
+    assert (out_dir / "all_controls.png").exists()
 
