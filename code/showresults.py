@@ -6,6 +6,9 @@ from pathlib import Path
 
 
 def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix, scale_factor, show=True):
+    if scale_factor <= 0:
+        raise ValueError(f"scale_factor muss grösser als 0 sein (erhalten: {scale_factor}).")
+
     # Liste für alle Pfade
     main_path = []
 
@@ -21,7 +24,7 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix
             print(f"Random Pfad für Kontrollpunkt {control_number} nicht gefunden.")
             continue
         path = np.load(path_file)
-        if path is not None and len(path) > 0:
+        if path is not None and path.ndim == 2 and path.shape[0] > 0 and path.shape[1] >= 2:
             main_path.append(path)
 
     # Aus allen Pfaden einen einzigen Gesamtpfad bilden (nur x,y; Duplikate vermeiden)
@@ -44,13 +47,16 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix
         print(f"Hintergrundbild konnte nicht geladen werden: {e}")
 
     # Erwartete Bildgrösse (scale_factor * Matrix)
-    h, w = main_matrix.shape
-    expected_size = (int(w * scale_factor), int(h * scale_factor))
-    if img_np is not None:
-        if img_size != expected_size:
-            print(f"Achtung: Bildgrösse {img_size} passt nicht zur erwarteten Grösse {expected_size} ")
-    else:
-        img_np = np.zeros((expected_size[1], expected_size[0], 3), dtype=np.uint8)
+    if main_matrix is not None:
+        h, w = main_matrix.shape
+        expected_size = (max(1, int(w * scale_factor)), max(1, int(h * scale_factor)))
+        if img_np is not None:
+            if img_size != expected_size:
+                print(f"Achtung: Bildgrösse {img_size} passt nicht zur erwarteten Grösse {expected_size} ")
+        else:
+            img_np = np.zeros((expected_size[1], expected_size[0], 3), dtype=np.uint8)
+    elif img_np is None:
+        img_np = np.zeros((10, 10, 3), dtype=np.uint8)
 
     # Anzeige vorbereiten
     plt.figure(figsize=(6, 6))
@@ -71,11 +77,14 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix
 
     # Titel, Legende, Layout
     plt.title("Alle Kontrollpunkte")
-    plt.legend(loc="upper right", fontsize="small")
+    if single_path:
+        plt.legend(loc="upper right", fontsize="small")
     plt.tight_layout()
 
     # Abspeichern der Grafik
-    filename = Path(output_dir) / "all_controls.png"
+    out_root = Path(output_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
+    filename = out_root / "all_controls.png"
     plt.savefig(filename, format="png", dpi=300, bbox_inches="tight")
 
     # Grafik anzeigen und danach sauber schliessen

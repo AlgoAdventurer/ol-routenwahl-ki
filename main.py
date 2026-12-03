@@ -52,6 +52,9 @@ if __name__ == "__main__":
     if create_temp_dir:
         temp_dir = output_dir / "temp"
         temp_dir.mkdir(parents=True, exist_ok=True)
+    elif temp_dir is None:
+        print("Ungültiges temporäres Verzeichnis.")
+        sys.exit(1)
 
     # Überprüfen, ob das temporäre Verzeichnis erstellt wurde
     if not temp_dir.exists():
@@ -74,7 +77,9 @@ if __name__ == "__main__":
     # Hauptbild in voller Auflösung konvertieren
     main_png = temp_dir / "main_image.png"
     inkscape_path = svgconv.find_inkscape_executable()
-    svgconv._convert_single_svg(input_svg, main_png, inkscape_path, main_dpi)
+    if not svgconv._convert_single_svg(input_svg, main_png, inkscape_path, main_dpi):
+        print("Fehler beim Konvertieren des Hauptbildes. Beende.")
+        sys.exit(1)
 
     # PNGs in CSV umwandeln
     controls_png_dir = Path(temp_dir) / "output_pngs"
@@ -105,8 +110,8 @@ if __name__ == "__main__":
     distances = segmat.calculate_distances(control_coords)
     print(f"Berechnete Distanzen: {distances}")
 
-    # Berechnen der Trainingszyklen für jede Matrix
-    trainCycles_per_matrix = [int(trainCycles * dist) for dist in distances]
+    # Berechnen der Trainingszyklen für jede Matrix (mind. 1 Zyklus auch bei Distanz 0)
+    trainCycles_per_matrix = [max(1, int(trainCycles * dist)) for dist in distances]
     print(f"Trainingszyklen pro Matrix: {trainCycles_per_matrix}")
 
     # Trainieren des Agenten für jede Matrix

@@ -18,7 +18,7 @@ Der Ablauf in Kurzform:
 - **Betriebssystem**: Getestet unter Windows
 - **Python**: 3.11+ (wegen `tomllib`)
 - **Inkscape**: Muss installiert und im `PATH` auffindbar sein
-- **Python-Pakete**: `beautifulsoup4`, `lxml`, `numpy`, `pandas`, `Pillow`, `matplotlib`, `toml`
+- **Python-Pakete**: `beautifulsoup4`, `lxml`, `numpy`, `Pillow`, `matplotlib` (siehe `requirements.txt`)
 
 Repository klonen:
 ```bash
@@ -29,7 +29,7 @@ cd ol-routenwahl-ki
 Installation (Beispiel):
 ```bash
 python -m venv .venv
-.venv\\Scripts\\pip install beautifulsoup4 lxml numpy pandas Pillow matplotlib toml
+.venv\\Scripts\\pip install -r requirements.txt
 ```
 
 Hinweis: `tkinter` wird für Dateidialoge genutzt und ist bei der Standard-Python-Installation für Windows i. d. R. enthalten.

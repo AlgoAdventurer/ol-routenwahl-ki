@@ -21,7 +21,7 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, m
             print(f"Random Pfad für Kontrollpunkt {control_number} nicht gefunden.")
             continue
         path = np.load(path_file)
-        if path is not None and len(path) > 0:
+        if path is not None and path.ndim == 2 and path.shape[0] > 0 and path.shape[1] >= 2:
             main_path.append(path)
 
     # Aus allen Pfaden einen einzigen Gesamtpfad bilden
@@ -70,11 +70,19 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, m
 
     # Titel, Legende, Layout
     plt.title("Alle Kontrollpunkte")
-    plt.legend(loc="upper right", fontsize="small")
+    if single_path:
+        plt.legend(loc="upper right", fontsize="small")
     plt.tight_layout()
 
-    # Abspeichern der Grafik
-    filename = Path(output_dir) / img_name
+    # Abspeichern der Grafik (Pfad gegen Traversal absichern)
+    out_root = Path(output_dir).resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
+    safe_img_name = Path(str(img_name)).name
+    if not safe_img_name or safe_img_name in (".", ".."):
+        raise ValueError(f"Ungültiger Ausgabedateiname: {img_name!r}")
+    filename = (out_root / safe_img_name).resolve()
+    if not filename.is_relative_to(out_root):
+        raise ValueError(f"Ungültiger Ausgabepfad ausserhalb von {out_root}: {img_name!r}")
     plt.savefig(filename, format="png", dpi=300, bbox_inches="tight")
 
     plt.close()

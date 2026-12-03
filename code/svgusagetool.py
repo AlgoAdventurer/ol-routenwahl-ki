@@ -16,6 +16,19 @@ def _parse_safe_svg(svg_path: str) -> ET.Element:
         raise ValueError(f"SVG enthält unzulässige DOCTYPE/ENTITY-Deklarationen: {svg_path}")
     return ET.fromstring(content)
 
+def _parse_inline_style(style: str) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for declaration in style.split(';'):
+        if ':' not in declaration:
+            continue
+        prop, val = declaration.split(':', 1)
+        prop_key = prop.strip().lower()
+        prop_val = val.strip().lower()
+        if prop_key:
+            parsed[prop_key] = prop_val
+    return parsed
+
+
 def propagate_group_styles(root: ET.Element) -> None:
     """
     Überträgt fill-/stroke-/style-Attribute von <g>-Elementen
@@ -60,6 +73,9 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
     # 2) Mapping: PREFIX -> value
     prefix_map: dict[str, float] = {}
     for key, val in data.items():
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            print(f"Warnung: Ungültiger numerischer Wert für {key!r}: {val!r}")
+            continue
         m = PREFIX_RE.search(key)
         if m:
             prefix_map[m.group(1)] = val
@@ -95,10 +111,13 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
     line_tags = {'line', 'polyline'}
 
     # 6) Merge per group
+    svg_out_resolved = Path(svg_out).resolve()
     for val, files in groups.items():
         # clean name: remove '-', replace '.' with '_'
         name = str(val).lstrip('-').replace('.', '_') + '.svg'
-        out_path = os.path.join(svg_out, name)
+        out_path = (svg_out_resolved / name).resolve()
+        if not out_path.is_relative_to(svg_out_resolved):
+            raise ValueError(f"Ungültiger Ausgabepfad für Wert {val!r}: {name!r}")
         combined_root = None
         combined_tree = None
 
@@ -116,12 +135,15 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
             # Normiere Elemente
             for elem in root.iter():
                 tag = elem.tag.split('}')[-1].lower()
-                orig_fill   = elem.get('fill', '')
-                orig_stroke = elem.get('stroke', '')
-                style       = elem.get('style', '')
+                orig_fill   = elem.get('fill', '').strip().lower()
+                orig_stroke = elem.get('stroke', '').strip().lower()
+                style_map   = _parse_inline_style(elem.get('style', ''))
 
-                is_stroke = (orig_stroke.lower() not in ('', 'none')) or ('stroke:' in style)
-                is_fill   = (orig_fill.lower() not in ('', 'none')) and ('fill:none' not in style)
+                effective_fill   = style_map.get('fill', orig_fill)
+                effective_stroke = style_map.get('stroke', orig_stroke)
+
+                is_stroke = effective_stroke not in ('', 'none')
+                is_fill   = effective_fill not in ('', 'none')
 
                 # Linien-Tags immer als reine Stroke-Elemente behandeln
                 if tag in line_tags:

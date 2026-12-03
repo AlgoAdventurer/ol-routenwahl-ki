@@ -1,8 +1,31 @@
 # Importieren der benötigten Bibliotheken
+import re
 import numpy as np
 from pathlib import Path
 import matplotlib.pyplot as plt
 from PIL import Image
+
+
+def _sanitize_control_name(control_number) -> str:
+    raw = str(control_number).strip()
+    if not raw or raw in (".", ".."):
+        raise ValueError(f"Ungültiger Kontrollpunkt-Name: {control_number!r}")
+    name = Path(raw).name
+    if not name or name in (".", ".."):
+        raise ValueError(f"Ungültiger Kontrollpunkt-Name: {control_number!r}")
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).replace("..", "_").strip(" .")
+    if not cleaned:
+        raise ValueError(f"Ungültiger Kontrollpunkt-Name: {control_number!r}")
+    return cleaned
+
+
+def _safe_child_path(base_dir, filename: str) -> Path:
+    base_resolved = Path(base_dir).resolve()
+    base_resolved.mkdir(parents=True, exist_ok=True)
+    target = (base_resolved / filename).resolve()
+    if not target.is_relative_to(base_resolved):
+        raise ValueError(f"Ungültiger Zielpfad ausserhalb von {base_resolved}: {filename!r}")
+    return target
 
 # Initialisierung der Umgebung
 class Environment:
@@ -76,9 +99,8 @@ class Agent:
     
     # Aktion auswählen
     def chooseAction(self, x, y):
-        randomNumber = np.random.rand(1)
         # wenn Zufallszahl kleiner als Epsilon ist, wähle zufällige Aktion
-        if randomNumber < self.var_epsilon:
+        if np.random.random() < self.var_epsilon:
             a = np.random.randint(8)
         # ansonsten wähle nach Vorwissen beste Aktion
         else:
@@ -187,9 +209,9 @@ class Agent:
         else:
             random_suffix = "_failed"
         
-        safe_name = Path(str(control_number)).name
+        safe_name = _sanitize_control_name(control_number)
         image_stem = safe_name if safe_name.startswith("control_") else f"control_{safe_name}"
-        filename = Path(output_dir) / f"{image_stem}{random_suffix}.png"
+        filename = _safe_child_path(output_dir, f"{image_stem}{random_suffix}.png")
         plt.savefig(
             filename,
             format="png",
@@ -203,19 +225,18 @@ class Agent:
 
         # abspeichern des Pfades als npy-Datei
         npy_name = f"path_{safe_name}{random_suffix}.npy"
-        save_path = Path(temp_dir) / npy_name
-        if save_path:
-            full_path = save_path.resolve()
-            try:
-                np.save(full_path, path)
-                print("Pfad gespeichert unter:", save_path)
-            except Exception as e:
-                print("Fehler beim Speichern des Pfades:", e)
+        full_path = _safe_child_path(temp_dir, npy_name)
+        try:
+            np.save(full_path, path)
+            print("Pfad gespeichert unter:", full_path)
+        except Exception as e:
+            print("Fehler beim Speichern des Pfades:", e)
 
     
 
 # initialisieren des Programmes
 def train_agent(input_matrix, var_epsilon, var_gamma, trainCycles, temp_dir, output_dir, main_png, control_number, distance_multiplier):
+    safe_name = _sanitize_control_name(control_number)
     # erstellen der Umgebung
     myenv = Environment(input_matrix)
     # Agent mit der Umgebung initialisieren
@@ -223,19 +244,15 @@ def train_agent(input_matrix, var_epsilon, var_gamma, trainCycles, temp_dir, out
     # Agenten trainieren
     runner_agent.learn(var_gamma, trainCycles)
 
-    npy_name = control_number + ".npy"
-
-    save_path = Path(temp_dir) / npy_name
+    full_path = _safe_child_path(temp_dir, f"{safe_name}.npy")
 
     # Speichern der Q-Matrix
-    if save_path:
-        full_path = (save_path).resolve()
-        try:
-            np.save(full_path, runner_agent.hatQ)
-            print("Q-Matrix gespeichert unter:", save_path)
-        except Exception as e:
-            print("Fehler beim Speichern:", e)
+    try:
+        np.save(full_path, runner_agent.hatQ)
+        print("Q-Matrix gespeichert unter:", full_path)
+    except Exception as e:
+        print("Fehler beim Speichern:", e)
 
     # Trainingsresultate anzeigen
-    runner_agent.show(control_number, temp_dir, output_dir, background_path=main_png, israndom="yes")
-    runner_agent.show(control_number, temp_dir, output_dir, background_path=main_png, israndom="no")
+    runner_agent.show(safe_name, temp_dir, output_dir, background_path=main_png, israndom="yes")
+    runner_agent.show(safe_name, temp_dir, output_dir, background_path=main_png, israndom="no")

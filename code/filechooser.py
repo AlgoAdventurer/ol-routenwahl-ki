@@ -9,12 +9,12 @@ def choose_file():
     # Tkinter-Fenster erstellen und verstecken
     root = tk.Tk()
     root.withdraw()
-
-    # Dateiauswahldialog öffnen
-    dateipfad = filedialog.askopenfilename(title="Input SVG-Datei wählen", filetypes=[("SVG-Dateien", "*.svg")])
-
-    # Fenster schliessen
-    root.destroy()
+    try:
+        # Dateiauswahldialog öffnen
+        dateipfad = filedialog.askopenfilename(title="Input SVG-Datei wählen", filetypes=[("SVG-Dateien", "*.svg")])
+    finally:
+        # Fenster zuverlässig schliessen
+        root.destroy()
     
     # Pfad zurückgeben oder None, wenn keine Datei ausgewählt wurde
     if dateipfad:
@@ -30,12 +30,12 @@ def choose_folder():
     # Tkinter-Fenster erstellen und verstecken
     root = tk.Tk()
     root.withdraw()
-
-    # Ordnerauswahldialog öffnen
-    ordnerpfad = filedialog.askdirectory(title="Ordner wählen")
-
-    # Fenster schliessen
-    root.destroy()
+    try:
+        # Ordnerauswahldialog öffnen
+        ordnerpfad = filedialog.askdirectory(title="Ordner wählen")
+    finally:
+        # Fenster zuverlässig schliessen
+        root.destroy()
     
     # Pfad zurückgeben oder None, wenn kein Ordner ausgewählt wurde
     if ordnerpfad:

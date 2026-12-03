@@ -8,6 +8,20 @@ from PIL import Image
 
 FILENAME_RE = re.compile(r"^(-?\d+)(?:_(\d+))?\.png$")
 
+
+def _image_to_grayscale(img: Image.Image, size: tuple[int, int]) -> np.ndarray:
+    """Konvertiert ein PNG in Graustufen; transparente Pixel werden auf Weiss gerendert."""
+    has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
+    if has_alpha:
+        rgba = img.convert("RGBA")
+        white_bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        gray = Image.alpha_composite(white_bg, rgba).convert("L")
+    else:
+        gray = img.convert("L")
+    if gray.size != size:
+        gray = gray.resize(size, Image.NEAREST)
+    return np.array(gray)
+
 def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0) -> np.ndarray | None:
     png_dir = Path(png_dir)
     csv_path = Path(csv_path)
@@ -44,13 +58,14 @@ def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0)
     # 4) In dieser sortierten Reihenfolge ueberlagern
     for value, png in files_and_values:
         with Image.open(png) as img:
-            arr = np.array(img.convert('L').resize((width, height), Image.NEAREST))
+            arr = _image_to_grayscale(img, (width, height))
 
         mask = arr < 255
         matrix[mask] = value
         print(f"Verarbeitet {png.name}: {mask.sum()} Pixel = {value}")
 
     # 5) Speichern (ohne externe pandas-Abhängigkeit)
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerows(matrix.tolist())
