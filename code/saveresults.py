@@ -6,6 +6,16 @@ from pathlib import Path
 
 
 def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, main_matrix=None):
+    # Ausgabepfad vor dem Laden/Plotten gegen Traversal absichern (Fail-fast, kein Figure-Leak)
+    out_root = Path(output_dir).resolve()
+    safe_img_name = Path(str(img_name)).name
+    if not safe_img_name or safe_img_name in (".", ".."):
+        raise ValueError(f"Ungültiger Ausgabedateiname: {img_name!r}")
+    filename = (out_root / safe_img_name).resolve()
+    if not filename.is_relative_to(out_root):
+        raise ValueError(f"Ungültiger Ausgabepfad ausserhalb von {out_root}: {img_name!r}")
+    out_root.mkdir(parents=True, exist_ok=True)
+
     # Liste für alle Pfade
     main_path = []
 
@@ -20,7 +30,11 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, m
         if not path_file.exists():
             print(f"Random Pfad für Kontrollpunkt {control_number} nicht gefunden.")
             continue
-        path = np.load(path_file)
+        try:
+            path = np.load(path_file, allow_pickle=False)
+        except Exception as e:
+            print(f"Pfaddatei {path_file.name} konnte nicht geladen werden: {e}")
+            continue
         if path is not None and path.ndim == 2 and path.shape[0] > 0 and path.shape[1] >= 2:
             main_path.append(path)
 
@@ -49,40 +63,31 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, m
     except Exception as e:
         print(f"Hintergrundbild konnte nicht geladen werden: {e}")
 
-    # Anzeige vorbereiten
-    plt.figure(figsize=(6, 6))
-    if img is not None:
-        plt.imshow(img, origin="upper")
-    elif main_matrix is not None:
-        plt.imshow(np.zeros((main_matrix.shape[0], main_matrix.shape[1], 3), dtype=np.uint8), origin="upper")
-    else:
-        plt.imshow(np.zeros((10, 10, 3), dtype=np.uint8), origin="upper")
+    # Anzeige vorbereiten (mit try/finally gegen Figure-Leaks)
+    fig, ax = plt.subplots(figsize=(6, 6))
+    try:
+        if img is not None:
+            ax.imshow(img, origin="upper")
+        elif main_matrix is not None:
+            ax.imshow(np.zeros((main_matrix.shape[0], main_matrix.shape[1], 3), dtype=np.uint8), origin="upper")
+        else:
+            ax.imshow(np.zeros((10, 10, 3), dtype=np.uint8), origin="upper")
 
-    plt.grid(color="gray", linewidth=0.3)
-    plt.gca().set_aspect("equal")
+        ax.grid(color="gray", linewidth=0.3)
+        ax.set_aspect("equal")
 
-    # Gesamtpfad plotten
-    if single_path:
-        xs, ys = zip(*single_path)
-        plt.plot(ys, xs, "-r", linewidth=2, label="gesamter Weg")
-        plt.scatter(ys[0],  xs[0],  c="lime", s=100, marker="o", label="Start")
-        plt.scatter(ys[-1], xs[-1], c="red",  s=120, marker="*", label="Ziel")
+        # Gesamtpfad plotten
+        if single_path:
+            xs, ys = zip(*single_path)
+            ax.plot(ys, xs, "-r", linewidth=2, label="gesamter Weg")
+            ax.scatter(ys[0],  xs[0],  c="lime", s=100, marker="o", label="Start")
+            ax.scatter(ys[-1], xs[-1], c="red",  s=120, marker="*", label="Ziel")
 
-    # Titel, Legende, Layout
-    plt.title("Alle Kontrollpunkte")
-    if single_path:
-        plt.legend(loc="upper right", fontsize="small")
-    plt.tight_layout()
-
-    # Abspeichern der Grafik (Pfad gegen Traversal absichern)
-    out_root = Path(output_dir).resolve()
-    out_root.mkdir(parents=True, exist_ok=True)
-    safe_img_name = Path(str(img_name)).name
-    if not safe_img_name or safe_img_name in (".", ".."):
-        raise ValueError(f"Ungültiger Ausgabedateiname: {img_name!r}")
-    filename = (out_root / safe_img_name).resolve()
-    if not filename.is_relative_to(out_root):
-        raise ValueError(f"Ungültiger Ausgabepfad ausserhalb von {out_root}: {img_name!r}")
-    plt.savefig(filename, format="png", dpi=300, bbox_inches="tight")
-
-    plt.close()
+        # Titel, Legende, Layout
+        ax.set_title("Alle Kontrollpunkte")
+        if single_path:
+            ax.legend(loc="upper right", fontsize="small")
+        fig.tight_layout()
+        fig.savefig(filename, format="png", dpi=300, bbox_inches="tight")
+    finally:
+        plt.close(fig)

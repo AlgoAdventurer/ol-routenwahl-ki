@@ -23,7 +23,11 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix
         if not path_file.exists():
             print(f"Random Pfad für Kontrollpunkt {control_number} nicht gefunden.")
             continue
-        path = np.load(path_file)
+        try:
+            path = np.load(path_file, allow_pickle=False)
+        except Exception as e:
+            print(f"Pfaddatei {path_file.name} konnte nicht geladen werden: {e}")
+            continue
         if path is not None and path.ndim == 2 and path.shape[0] > 0 and path.shape[1] >= 2:
             main_path.append(path)
 
@@ -58,36 +62,36 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix
     elif img_np is None:
         img_np = np.zeros((10, 10, 3), dtype=np.uint8)
 
-    # Anzeige vorbereiten
-    plt.figure(figsize=(6, 6))
-    plt.imshow(img_np, origin="upper")
-    plt.grid(color="gray", linewidth=0.3)
-    plt.gca().set_aspect("equal")
-
-    # Gesamtpfad plotten – auf Bildgrösse skalieren
-    if single_path:
-        path_arr = np.array(single_path, dtype=float)
-        path_arr *= float(scale_factor)
-        xs = path_arr[:, 0]
-        ys = path_arr[:, 1]
-        
-        plt.plot(ys, xs, "-r", linewidth=2, label="gesamter Weg")
-        plt.scatter(ys[0],  xs[0],  c="lime", s=100, marker="o", label="Start")
-        plt.scatter(ys[-1], xs[-1], c="red",  s=120, marker="*", label="Ziel")
-
-    # Titel, Legende, Layout
-    plt.title("Alle Kontrollpunkte")
-    if single_path:
-        plt.legend(loc="upper right", fontsize="small")
-    plt.tight_layout()
-
-    # Abspeichern der Grafik
+    # Anzeige vorbereiten (mit try/finally gegen Figure-Leaks)
     out_root = Path(output_dir)
     out_root.mkdir(parents=True, exist_ok=True)
     filename = out_root / "all_controls.png"
-    plt.savefig(filename, format="png", dpi=300, bbox_inches="tight")
 
-    # Grafik anzeigen und danach sauber schliessen
-    if show:
-        plt.show()
-    plt.close()
+    fig, ax = plt.subplots(figsize=(6, 6))
+    try:
+        ax.imshow(img_np, origin="upper")
+        ax.grid(color="gray", linewidth=0.3)
+        ax.set_aspect("equal")
+
+        # Gesamtpfad plotten – auf Bildgrösse skalieren
+        if single_path:
+            path_arr = np.array(single_path, dtype=float)
+            path_arr *= float(scale_factor)
+            xs = path_arr[:, 0]
+            ys = path_arr[:, 1]
+            
+            ax.plot(ys, xs, "-r", linewidth=2, label="gesamter Weg")
+            ax.scatter(ys[0],  xs[0],  c="lime", s=100, marker="o", label="Start")
+            ax.scatter(ys[-1], xs[-1], c="red",  s=120, marker="*", label="Ziel")
+
+        # Titel, Legende, Layout
+        ax.set_title("Alle Kontrollpunkte")
+        if single_path:
+            ax.legend(loc="upper right", fontsize="small")
+        fig.tight_layout()
+        fig.savefig(filename, format="png", dpi=300, bbox_inches="tight")
+
+        if show:
+            plt.show()
+    finally:
+        plt.close(fig)

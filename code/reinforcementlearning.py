@@ -27,12 +27,27 @@ def _safe_child_path(base_dir, filename: str) -> Path:
         raise ValueError(f"Ungültiger Zielpfad ausserhalb von {base_resolved}: {filename!r}")
     return target
 
+_ACTION_DELTAS = (
+    (-1, 0),   # 0: Norden
+    (0, 1),    # 1: Osten
+    (1, 0),    # 2: Süden
+    (0, -1),   # 3: Westen
+    (-1, 1),   # 4: Nordosten
+    (1, 1),    # 5: Südosten
+    (1, -1),   # 6: Südwesten
+    (-1, -1),  # 7: Nordwesten
+)
+
+
 # Initialisierung der Umgebung
 class Environment:
     # initialisieren der Instanzen
     def __init__(self, input_matrix):
         # Matrix für die Umgebung
-        self.envMatrix = input_matrix
+        mat = np.asarray(input_matrix, dtype=float)
+        if mat.ndim != 2 or mat.size == 0:
+            raise ValueError("Eingabematrix muss eine nicht-leere 2D-Matrix sein.")
+        self.envMatrix = mat
 
         # Startpunkt in der Matrix suchen
         start_xs, start_ys = np.where(self.envMatrix == -99)
@@ -53,39 +68,28 @@ class Environment:
     
     # Funktion, um Agenten zu bewegen
     def move(self, a, lastRunnerX, lastRunnerY):
-        if a == 0 : self.runnerX -= 1 # nach norden
-        if a == 1 : self.runnerY += 1 # nach osten
-        if a == 2 : self.runnerX += 1 # nach süden
-        if a == 3 : self.runnerY -= 1 # nach westen
-        if a == 4: # nach nordosten
-            self.runnerX -= 1
-            self.runnerY += 1
-        if a == 5: # nach südosten
-            self.runnerX += 1
-            self.runnerY += 1
-        if a == 6: # nach südwesten
-            self.runnerX += 1
-            self.runnerY -= 1
-        if a == 7: # nach nordwesten
-            self.runnerX -= 1
-            self.runnerY -= 1
+        action = int(a)
+        if action < 0 or action >= len(_ACTION_DELTAS):
+            raise ValueError(f"Ungültige Aktion: {a!r} (erwartet 0..7)")
+        dx, dy = _ACTION_DELTAS[action]
+        nx = self.runnerX + dx
+        ny = self.runnerY + dy
 
         # überprüfen, ob angepeiltes Feld gültig ist
-        if self.runnerY > self.envWidth or self.runnerY < 0 or self.runnerX > self.envHeight or self.runnerX < 0 or self.envMatrix[self.runnerX, self.runnerY] == -20:
-            # auf einem Feld, dass nicht in der Matrix ist, oder auf einem Feld, welches nicht passierbar ist
-            r = -20
-
+        if ny > self.envWidth or ny < 0 or nx > self.envHeight or nx < 0 or self.envMatrix[nx, ny] == -20:
+            # auf einem Feld, das nicht in der Matrix ist, oder auf einem Feld, welches nicht passierbar ist
             self.runnerX = lastRunnerX
             self.runnerY = lastRunnerY
-        else:
-            # ansonsten wird der Wert des Feldes ausgelesen
-            r = self.envMatrix[self.runnerX, self.runnerY]
-        
-        return(r)
+            return -20.0
+
+        # ansonsten wird der Wert des Feldes ausgelesen
+        self.runnerX = nx
+        self.runnerY = ny
+        return float(self.envMatrix[nx, ny])
     
-    # übermittlung der aktuellen Koordinatenletzte Belohnung
+    # übermittlung der aktuellen Koordinaten
     def sensors(self):
-        return(self.runnerX, self.runnerY)
+        return (self.runnerX, self.runnerY)
     
 
 # initialisieren des Agenten, der die optimale Strategie finden sollte
@@ -101,59 +105,94 @@ class Agent:
     def chooseAction(self, x, y):
         # wenn Zufallszahl kleiner als Epsilon ist, wähle zufällige Aktion
         if np.random.random() < self.var_epsilon:
-            a = np.random.randint(8)
+            a = int(np.random.randint(8))
         # ansonsten wähle nach Vorwissen beste Aktion
         else:
-            localQ = self.hatQ[x, y, :]
-            a = np.argmax(localQ)
-        return(a)
+            localQ = self.hatQ[x, y]
+            a = int(np.argmax(localQ))
+        return a
     
     # Funktion, um den Agenten zu trainieren
     def learn(self, var_gamma, trainCycles):
+        if trainCycles < 0:
+            raise ValueError(f"trainCycles muss >= 0 sein (erhalten: {trainCycles}).")
+        env = self.env
+        hatQ = self.hatQ
+        dist_mult = self.distance_multiplier
+        choose_action = self.chooseAction
+        move = env.move
+        sensors = env.sensors
+        set_runner = env.setRunner
+
         # Anzahl Trainingszyklen durchlaufen
-        for i in range(trainCycles):
+        for _ in range(trainCycles):
             # bekomme x und y von der Umgebung
-            (x, y) = self.env.sensors()
+            x, y = sensors()
             # wähle Aktion a nach Vorwissen oder zufällig
-            a = self.chooseAction(x, y)
+            a = choose_action(x, y)
             # bekomme Belohnung von der ausgeführten Aktion
-            r = self.env.move(a, x, y)
+            r = move(a, x, y)
 
             # bekomme neuen Zustand
-            (xN, yN) = self.env.sensors()
+            xN, yN = sensors()
             # berechne anhand r und neuem Zustand Q-Wert für diese Aktion
-            localQ = self.hatQ[xN, yN, :]
-
             if r == 1000:
                 # Terminaler Zielzustand: kein diskontierter Folgezustand
-                self.hatQ[x, y, a] = r
-                self.env.setRunner()
-            elif a >= 4 and r < 0:
-                # Diagonale Bewegungskosten mit dem Distanzmultiplikator gewichten
-                self.hatQ[x, y, a] = self.distance_multiplier * r + var_gamma * np.max(localQ)
+                hatQ[x, y, a] = r
+                set_runner()
             else:
-                # Gerade Richtung ohne Distanzmultiplikator
-                self.hatQ[x, y, a] = r + var_gamma * np.max(localQ)
+                max_next_q = float(hatQ[xN, yN].max())
+                if a >= 4 and r < 0:
+                    # Diagonale Bewegungskosten mit dem Distanzmultiplikator gewichten
+                    hatQ[x, y, a] = dist_mult * r + var_gamma * max_next_q
+                else:
+                    # Gerade Richtung ohne Distanzmultiplikator
+                    hatQ[x, y, a] = r + var_gamma * max_next_q
     
     # Funktion um zu sehen, wie gut der Agent trainiert wurde
-    def show(self, control_number, temp_dir, output_dir, background_path=None, israndom="yes"):
+    def show(self, control_number, temp_dir, output_dir, background_path=None, israndom="yes", max_steps=40000):
+        if max_steps <= 0:
+            raise ValueError(f"max_steps muss grösser als 0 sein (erhalten: {max_steps}).")
+        safe_name = _sanitize_control_name(control_number)
+        image_stem = safe_name if safe_name.startswith("control_") else f"control_{safe_name}"
+
         # Speichere die Schritte, um diese anschliessend anzuzeigen
         self.env.setRunner()
         path = []
         steps = 0
-        r = 0
-        while r != 1000 and steps < 40000:
+        r = 0.0
+        deterministic = (israndom == "no") or (self.var_epsilon <= 0)
+        visited = set()
+        cycle_detected = False
+
+        while r != 1000 and steps < max_steps:
             steps += 1
             x, y = self.env.sensors()
             path.append((x, y))
-            localQ = self.hatQ[x, y, :]
-            if israndom == "no":
-                a = np.argmax(localQ)
+            if deterministic:
+                visited.add((x, y))
+                a = int(np.argmax(self.hatQ[x, y]))
                 r = self.env.move(a, x, y)
             else:
                 r = self.env.move(self.chooseAction(x, y), x, y)
-            
+
+            if r != 1000 and deterministic and self.env.sensors() in visited:
+                cycle_detected = True
+                break
+
         path.append(self.env.sensors())
+
+        # Abspeichern der Grafik vorbereiten (Pfad vor dem Zeichnen prüfen)
+        if israndom == "yes" and r == 1000:
+            random_suffix = "_random"
+        elif israndom == "no" and r == 1000:
+            random_suffix = "_optimal"
+        else:
+            random_suffix = "_failed"
+
+        filename = _safe_child_path(output_dir, f"{image_stem}{random_suffix}.png")
+        npy_name = f"path_{safe_name}{random_suffix}.npy"
+        full_path = _safe_child_path(temp_dir, npy_name)
 
         h, w = self.env.envMatrix.shape
         img = np.zeros((h, w, 3), dtype=np.uint8)
@@ -173,59 +212,44 @@ class Agent:
             except Exception as e:
                 print(f"Hintergrundbild konnte nicht geladen werden: {e}")
 
-        # Anzeige
-        # Grösse definieren
-        plt.figure(figsize=(6, 6))
+        # Anzeige (mit try/finally gegen Figure-Leaks)
+        fig, ax = plt.subplots(figsize=(6, 6))
+        try:
+            # Eckpunkt des Bildes ist oben links und nicht unten links
+            ax.imshow(img, origin="upper")
 
-        # Eckpunkt des Bildes ist oben links und nicht unten links
-        plt.imshow(img, origin="upper")
+            # Raster anzeigen
+            ax.grid(color="gray", linewidth=0.3)
 
-        # Raster anzeigen
-        plt.grid(color="gray", linewidth=0.3)
+            # keine Verzerrung im Bild
+            ax.set_aspect("equal")
 
-        # keine Verzerrung im Bild
-        plt.gca().set_aspect("equal")
+            # Pfad in zwei Listen trennen
+            xs, ys = zip(*path)
+            # Linie inklusive Legende in r (rot) ploten
+            ax.plot(ys, xs, "-r", linewidth=2, label="gelaufener Weg")
 
-        # Pfad in zwei Listen trennen
-        xs, ys = zip(*path)
-        # Linie inklusive Legende in r (rot) ploten
-        plt.plot(ys, xs, "-r", linewidth=2, label="gelaufener Weg")
+            # Start und Ziel (erster und letzter Punkt) ploten
+            ax.scatter(ys[0],  xs[0],  c="lime", s=100, marker="o", label="Start")
+            ax.scatter(ys[-1], xs[-1], c="red",  s=120, marker="*", label="Ziel")
 
-        # Start und Ziel (erster und letzter Punkt) ploten
-        plt.scatter(ys[0],  xs[0],  c="lime", s=100, marker="o", label="Start")
-        plt.scatter(ys[-1], xs[-1], c="red",  s=120, marker="*", label="Ziel")
-
-        # Den Titel anzeigen (Weglänge und letzte Belohnung (optimal 1000))
-        plt.title(f"Weglänge: {len(path)-1} Schritte   letzte Belohnung: {r}")
-        # Legende oben rechts einblenden
-        plt.legend(loc="upper right", fontsize="small")
-        # ganze Grafik, ohne Teile die abgeschnitten werden
-        plt.tight_layout()
-        # Abspeichern der Grafik
-        if israndom == "yes" and r == 1000:
-            random_suffix = "_random"
-        elif israndom == "no" and r == 1000:
-            random_suffix = "_optimal"
-        else:
-            random_suffix = "_failed"
-        
-        safe_name = _sanitize_control_name(control_number)
-        image_stem = safe_name if safe_name.startswith("control_") else f"control_{safe_name}"
-        filename = _safe_child_path(output_dir, f"{image_stem}{random_suffix}.png")
-        plt.savefig(
-            filename,
-            format="png",
-            dpi=300,               # Auflösung in DPI
-            bbox_inches="tight"    # schneidet überflüssigen Rand ab
-        )
-        # Grafik anzeigen
-        # plt.show()
-
-        plt.close()  # Schliesst die Grafik, um Speicher zu sparen
+            # Den Titel anzeigen (Weglänge und letzte Belohnung (optimal 1000))
+            cycle_note = " (Zyklus abgebrochen)" if cycle_detected else ""
+            ax.set_title(f"Weglänge: {len(path)-1} Schritte   letzte Belohnung: {r}{cycle_note}")
+            # Legende oben rechts einblenden
+            ax.legend(loc="upper right", fontsize="small")
+            # ganze Grafik, ohne Teile die abgeschnitten werden
+            fig.tight_layout()
+            fig.savefig(
+                filename,
+                format="png",
+                dpi=300,               # Auflösung in DPI
+                bbox_inches="tight"    # schneidet überflüssigen Rand ab
+            )
+        finally:
+            plt.close(fig)  # Schliesst die Grafik sicher auch im Fehlerfall
 
         # abspeichern des Pfades als npy-Datei
-        npy_name = f"path_{safe_name}{random_suffix}.npy"
-        full_path = _safe_child_path(temp_dir, npy_name)
         try:
             np.save(full_path, path)
             print("Pfad gespeichert unter:", full_path)

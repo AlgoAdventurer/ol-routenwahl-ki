@@ -7,6 +7,8 @@ from matplotlib.widgets import Button
 
 # Funktion für Klick-Auswahl des Start- und Zielpunktes
 def select_point(png_path, matrix, label="Start"):
+    if getattr(matrix, "ndim", None) != 2 or matrix.shape[0] <= 0 or matrix.shape[1] <= 0:
+        raise ValueError("Matrix für Punktauswahl muss eine nicht-leere 2D-Matrix sein.")
     h, w = matrix.shape
     with Image.open(png_path) as loaded:
         img = loaded.convert("RGB").resize((w, h), Image.NEAREST)
@@ -14,42 +16,47 @@ def select_point(png_path, matrix, label="Start"):
     coords = []
     done = {'value': False}
 
-    def onclick(event):
-        if event.inaxes == ax and not done['value']:
-            if event.xdata is not None and event.ydata is not None:
-                x = min(max(int(event.ydata), 0), h - 1)
-                y = min(max(int(event.xdata), 0), w - 1)
-                print(f"{label} gewählt: ({x}, {y})")
-                coords.append((x, y))
-                plt.pause(0.1)
-                plt.close()
-
-    def on_done(event):
-        print(f"{label} wurde übersprungen / Auswahl beendet.")
-        done['value'] = True
-        plt.close()
-
     fig, ax = plt.subplots()
-    manager = plt.get_current_fig_manager()
     try:
-        # Für TkAgg-Backend (Standard)
-        manager.window.state('zoomed')     # Windows: maximiert
-    except Exception:
-        try:
-            manager.full_screen_toggle()   # Alternative für andere Backends
-        except Exception:
-            pass
+        def onclick(event):
+            if event.inaxes == ax and not done['value']:
+                if event.xdata is not None and event.ydata is not None:
+                    done['value'] = True
+                    x = min(max(int(round(event.ydata)), 0), h - 1)
+                    y = min(max(int(round(event.xdata)), 0), w - 1)
+                    print(f"{label} gewählt: ({x}, {y})")
+                    coords.append((x, y))
+                    plt.pause(0.1)
+                    plt.close(fig)
 
-    ax.imshow(img)
-    plt.title(f"Klicke auf {label}")
+        def on_done(event):
+            if not done['value']:
+                print(f"{label} wurde übersprungen / Auswahl beendet.")
+                done['value'] = True
+                plt.close(fig)
 
+        manager = plt.get_current_fig_manager()
+        if manager is not None:
+            try:
+                # Für TkAgg-Backend (Standard)
+                manager.window.state('zoomed')     # Windows: maximiert
+            except Exception:
+                try:
+                    manager.full_screen_toggle()   # Alternative für andere Backends
+                except Exception:
+                    pass
 
-    ax_button = plt.axes([0.8, 0.01, 0.1, 0.05])
-    button = Button(ax_button, 'Fertig')
-    button.on_clicked(on_done)
+        ax.imshow(img)
+        ax.set_title(f"Klicke auf {label}")
 
-    fig.canvas.mpl_connect('button_press_event', onclick)
-    plt.show()
+        ax_button = fig.add_axes([0.8, 0.01, 0.1, 0.05])
+        button = Button(ax_button, 'Fertig')
+        button.on_clicked(on_done)
+
+        fig.canvas.mpl_connect('button_press_event', onclick)
+        plt.show()
+    finally:
+        plt.close(fig)
 
     if coords:
         return coords[0]

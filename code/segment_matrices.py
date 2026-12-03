@@ -10,22 +10,30 @@ def generate_segment_matrices(main_matrix, control_coords, gradient=0.01, gradie
     matrices = []
 
     base_matrix = np.asarray(main_matrix, dtype=float)
+    if base_matrix.ndim != 2 or base_matrix.size == 0:
+        raise ValueError("Basismatrix muss eine nicht-leere 2D-Matrix sein.")
     height, width = base_matrix.shape
 
+    normalized_coords = []
     for idx, coord in enumerate(control_coords):
         row, col = int(coord[0]), int(coord[1])
         if not (0 <= row < height and 0 <= col < width):
             raise ValueError(
                 f"Kontrollpunkt #{idx} ({row}, {col}) liegt ausserhalb der Matrix ({height}x{width})."
             )
+        normalized_coords.append((row, col))
 
     ys = np.arange(height, dtype=float)[:, None]
     xs = np.arange(width, dtype=float)[None, :]
 
     # für jedes Start- und Endpunkt-Paar eine eigene Matrix erstellen
-    for control_coord in range(len(control_coords) - 1):
-        starting_point = control_coords[control_coord]
-        finish_point = control_coords[control_coord + 1]
+    for control_coord in range(len(normalized_coords) - 1):
+        starting_point = normalized_coords[control_coord]
+        finish_point = normalized_coords[control_coord + 1]
+        if starting_point == finish_point:
+            raise ValueError(
+                f"Start- und Zielpunkt von Segment #{control_coord + 1} sind identisch: {starting_point}."
+            )
 
         # Float-Kopie der Basismatrix (verhindert stille Integer-Abrundung)
         copy_matrix = base_matrix.copy()
