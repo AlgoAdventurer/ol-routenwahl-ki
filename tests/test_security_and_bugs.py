@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from code.reinforcementlearning import Environment, Agent, train_agent
-from code import agenttrainer, pngtocsv, saveresults, scancontrols, segment_matrices, showresults, svgconverter, svgextractor, svgusagetool
+from code import agenttrainer, pngtocsv, saveresults, scancontrols, segment_matrices, showresults, startandfinish, svgconverter, svgextractor, svgusagetool
 
 
 def test_environment_missing_start_raises_value_error():
@@ -501,5 +501,135 @@ def test_full_pipeline_end_to_end(tmp_path, monkeypatch):
     assert (out_dir / "all_controls.png").exists()
     assert (out_dir / "combined_routes.png").exists()
     assert len(plt.get_fignums()) == 0
+
+
+def test_agent_show_detects_deterministic_cycle_and_validates_inputs(tmp_path):
+    plt.close("all")
+    with pytest.raises(ValueError, match="2D"):
+        Environment(np.array([-99.0, 1000.0]))
+
+    mat = np.full((3, 3), -1.0)
+    mat[0, 0] = -99.0
+    mat[2, 2] = 1000.0
+    env = Environment(mat)
+
+    with pytest.raises(ValueError, match="Ungültige Aktion"):
+        env.move(8, 0, 0)
+
+    agent = Agent(env, var_epsilon=0.2, distance_multiplier=1.03)
+    with pytest.raises(ValueError, match="trainCycles"):
+        agent.learn(0.9, -1)
+    with pytest.raises(ValueError, match="max_steps"):
+        agent.show("control_x", tmp_path, tmp_path, israndom="no", max_steps=0)
+
+    # Create deterministic 2-state cycle: (0,0) -> East (1) -> (0,1) -> West (3) -> (0,0)
+    agent.hatQ[:, :, :] = -5.0
+    agent.hatQ[0, 0, 1] = 10.0
+    agent.hatQ[0, 1, 3] = 10.0
+
+    agent.show("control_cycle", tmp_path, tmp_path, israndom="no")
+    failed_npy = tmp_path / "path_control_cycle_failed.npy"
+    assert failed_npy.exists()
+    assert (tmp_path / "control_cycle_failed.png").exists()
+    saved_path = np.load(failed_npy)
+    assert saved_path.tolist() == [[0, 0], [0, 1], [0, 0]]
+    assert len(plt.get_fignums()) == 0
+
+    # Wall collision loop: (0,0) -> North (0) -> stays at (0,0) -> stops after 1 step
+    agent.hatQ[0, 0, :] = -5.0
+    agent.hatQ[0, 0, 0] = 10.0
+    agent.show("control_wall", tmp_path, tmp_path, israndom="no")
+    wall_path = np.load(tmp_path / "path_control_wall_failed.npy")
+    assert wall_path.tolist() == [[0, 0], [0, 0]]
+    assert len(plt.get_fignums()) == 0
+
+
+def test_segment_matrices_rejects_identical_controls_and_non_2d():
+    with pytest.raises(ValueError, match="2D"):
+        segment_matrices.generate_segment_matrices(np.array([-1.0, -1.0]), [(0, 0), (0, 1)])
+
+    mat = np.full((3, 3), -1.0)
+    with pytest.raises(ValueError, match="identisch"):
+        segment_matrices.generate_segment_matrices(mat, [(1, 1), (1, 1)])
+
+
+def test_startandfinish_clamping_double_click_guard_and_controls(tmp_path, monkeypatch):
+    plt.close("all")
+    png_path = tmp_path / "map.png"
+    Image.new("RGB", (10, 8), (200, 200, 200)).save(png_path)
+    mat = np.full((4, 5), -1.0)
+
+    with pytest.raises(ValueError, match="2D"):
+        startandfinish.select_point(png_path, np.array([1.0, 2.0]))
+
+    monkeypatch.setattr(startandfinish.plt, "pause", lambda _s: None)
+
+    class FakeEvent:
+        def __init__(self, canvas, inaxes, xdata, ydata):
+            self.name = "button_press_event"
+            self.canvas = canvas
+            self.inaxes = inaxes
+            self.xdata = xdata
+            self.ydata = ydata
+            self.button = 1
+            self.x = 0
+            self.y = 0
+            self.key = None
+            self.guiEvent = None
+
+    # Test out-of-bounds clamping + double-click guard
+    def show_clamped_double_click():
+        fig = plt.gcf()
+        ax = fig.axes[0]
+        fig.canvas.callbacks.process("button_press_event", FakeEvent(fig.canvas, ax, -12.0, 99.0))
+        # Second click must be ignored because done['value'] is already True
+        fig.canvas.callbacks.process("button_press_event", FakeEvent(fig.canvas, ax, 2.0, 2.0))
+
+    monkeypatch.setattr(startandfinish.plt, "show", show_clamped_double_click)
+    assert startandfinish.select_point(png_path, mat, label="Start") == (3, 0)
+    assert len(plt.get_fignums()) == 0
+
+    # Test rounding to nearest pixel center (xdata=1.8 -> col 2, ydata=2.2 -> row 2)
+    def show_center_click():
+        fig = plt.gcf()
+        ax = fig.axes[0]
+        fig.canvas.callbacks.process("button_press_event", FakeEvent(fig.canvas, ax, 1.8, 2.2))
+
+    monkeypatch.setattr(startandfinish.plt, "show", show_center_click)
+    assert startandfinish.select_point(png_path, mat, label="Punkt") == (2, 2)
+    assert len(plt.get_fignums()) == 0
+
+    # Test cancel / no click returns None
+    monkeypatch.setattr(startandfinish.plt, "show", lambda: None)
+    assert startandfinish.select_point(png_path, mat, label="Abbruch") is None
+    assert len(plt.get_fignums()) == 0
+
+    # Test select_controls and select_controls_freeform sequencing
+    picks = iter([(0, 0), (1, 2), None])
+    monkeypatch.setattr(startandfinish, "select_point", lambda *_a, **_kw: next(picks))
+    assert startandfinish.select_controls(4, mat, png_path) == [(0, 0), (1, 2)]
+
+    free_picks = iter([(0, 1), (3, 4), None])
+    monkeypatch.setattr(startandfinish, "select_point", lambda *_a, **_kw: next(free_picks))
+    assert startandfinish.select_controls_freeform(mat, png_path) == [(0, 1), (3, 4)]
+
+
+def test_saveresults_and_showresults_handle_corrupt_npy_without_figure_leaks(tmp_path):
+    plt.close("all")
+    out_dir = tmp_path / "out"
+    (tmp_path / "path_control_1_optimal.npy").write_bytes(b"not-a-valid-npy")
+
+    with pytest.raises(ValueError, match="Ausgabedateiname"):
+        saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "..", main_matrix=None)
+    assert len(plt.get_fignums()) == 0
+
+    saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "safe.png", main_matrix=None)
+    assert (out_dir / "safe.png").exists()
+    assert len(plt.get_fignums()) == 0
+
+    showresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, None, 2, show=False)
+    assert (out_dir / "all_controls.png").exists()
+    assert len(plt.get_fignums()) == 0
+
 
 
