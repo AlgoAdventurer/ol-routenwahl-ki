@@ -7,9 +7,9 @@ from matplotlib.widgets import Button
 
 # Funktion für Klick-Auswahl des Start- und Zielpunktes
 def select_point(png_path, matrix, label="Start"):
-    img = Image.open(png_path).convert("RGB")
     h, w = matrix.shape
-    img = img.resize((w, h), Image.NEAREST)
+    with Image.open(png_path) as loaded:
+        img = loaded.convert("RGB").resize((w, h), Image.NEAREST)
 
     coords = []
     done = {'value': False}
@@ -17,7 +17,8 @@ def select_point(png_path, matrix, label="Start"):
     def onclick(event):
         if event.inaxes == ax and not done['value']:
             if event.xdata is not None and event.ydata is not None:
-                x, y = int(event.ydata), int(event.xdata)
+                x = min(max(int(event.ydata), 0), h - 1)
+                y = min(max(int(event.xdata), 0), w - 1)
                 print(f"{label} gewählt: ({x}, {y})")
                 coords.append((x, y))
                 plt.pause(0.1)

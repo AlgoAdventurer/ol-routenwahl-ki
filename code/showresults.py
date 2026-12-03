@@ -5,7 +5,7 @@ from PIL import Image
 from pathlib import Path
 
 
-def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix, scale_factor):
+def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix, scale_factor, show=True):
     # Liste für alle Pfade
     main_path = []
 
@@ -33,19 +33,22 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix
         single_path.extend(map(tuple, xy))
 
     # Hintergrundbild laden
-    img = None
+    img_np = None
     try:
-        img = Image.open(main_png).convert("RGB")
+        with Image.open(main_png) as loaded:
+            rgb = loaded.convert("RGB")
+            img_size = rgb.size
+            img_np = np.asarray(rgb)
     except Exception as e:
+        img_size = None
         print(f"Hintergrundbild konnte nicht geladen werden: {e}")
 
     # Erwartete Bildgrösse (scale_factor * Matrix)
     h, w = main_matrix.shape
     expected_size = (int(w * scale_factor), int(h * scale_factor))
-    if img is not None:
-        if img.size != expected_size:
-            print(f"Achtung: Bildgrösse {img.size} passt nicht zur erwarteten Grösse {expected_size} ")
-        img_np = np.asarray(img)
+    if img_np is not None:
+        if img_size != expected_size:
+            print(f"Achtung: Bildgrösse {img_size} passt nicht zur erwarteten Grösse {expected_size} ")
     else:
         img_np = np.zeros((expected_size[1], expected_size[0], 3), dtype=np.uint8)
 
@@ -75,5 +78,7 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix
     filename = Path(output_dir) / "all_controls.png"
     plt.savefig(filename, format="png", dpi=300, bbox_inches="tight")
 
-    # Grafik anzeigen
-    plt.show()
+    # Grafik anzeigen und danach sauber schliessen
+    if show:
+        plt.show()
+    plt.close()

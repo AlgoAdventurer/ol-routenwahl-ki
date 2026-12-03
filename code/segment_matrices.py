@@ -2,42 +2,46 @@
 
 # importieren der benötigten Bibliotheken
 import math
+import numpy as np
 
-def generate_segment_matrices(main_matrix, control_coords, gradient = 0.01, gradientStart = 0.8):
 
+def generate_segment_matrices(main_matrix, control_coords, gradient=0.01, gradientStart=0.8):
     # Variable für alle Matrizen
     matrices = []
 
-    # definieren des Eingabeformats der Hauptmatrix
-    height, width = main_matrix.shape
+    base_matrix = np.asarray(main_matrix, dtype=float)
+    height, width = base_matrix.shape
+
+    for idx, coord in enumerate(control_coords):
+        row, col = int(coord[0]), int(coord[1])
+        if not (0 <= row < height and 0 <= col < width):
+            raise ValueError(
+                f"Kontrollpunkt #{idx} ({row}, {col}) liegt ausserhalb der Matrix ({height}x{width})."
+            )
+
+    ys = np.arange(height, dtype=float)[:, None]
+    xs = np.arange(width, dtype=float)[None, :]
 
     # für jedes Start- und Endpunkt-Paar eine eigene Matrix erstellen
     for control_coord in range(len(control_coords) - 1):
-        # Start- und Endpunkt festlegen
         starting_point = control_coords[control_coord]
         finish_point = control_coords[control_coord + 1]
-        # Kopie der Basismatrix
-        copy_matrix = main_matrix.copy()
-        # Start- und Zielwerte setzen
-        copy_matrix[starting_point[0], starting_point[1]] = -99
-        copy_matrix[finish_point[0], finish_point[1]] = 1000
 
-        
+        # Float-Kopie der Basismatrix (verhindert stille Integer-Abrundung)
+        copy_matrix = base_matrix.copy()
+        copy_matrix[starting_point[0], starting_point[1]] = -99.0
+        copy_matrix[finish_point[0], finish_point[1]] = 1000.0
+
         finishY, finishX = finish_point
 
-        # Gradienten anwenden (ausser Unpassierbar und Start/Ziel)
-        for pixely in range(height):
-            for pixelx in range(width):
-                if copy_matrix[pixely, pixelx] not in [-99, 1000, -20]:
-                    # Distanz zum Zielpunkt berechnen
-                    distance_to_finish = math.hypot((pixelx - finishX), (pixely - finishY))
-                    # Gradientenwert berechnen
-                    gradient_multiply = gradientStart + distance_to_finish * gradient
-                    # Wert in der Matrix anpassen
-                    copy_matrix[pixely, pixelx] *= gradient_multiply
-        # Matrix zur Liste hinzufügen
+        # Gradienten vektorisiert anwenden (ausser Unpassierbar und Start/Ziel)
+        modifiable = (copy_matrix != -99.0) & (copy_matrix != 1000.0) & (copy_matrix != -20.0)
+        distance_to_finish = np.hypot(xs - finishX, ys - finishY)
+        gradient_multiply = gradientStart + distance_to_finish * gradient
+        copy_matrix[modifiable] *= gradient_multiply[modifiable]
+
         matrices.append(copy_matrix)
-    # Alle Matrizen zurückgeben
+
     return matrices
 
 # Berechnen der Distanzen zwischen den Kontrollpunkten

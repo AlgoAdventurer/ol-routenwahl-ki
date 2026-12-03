@@ -102,13 +102,16 @@ class Agent:
             # berechne anhand r und neuem Zustand Q-Wert für diese Aktion
             localQ = self.hatQ[xN, yN, :]
 
-            if a >= 4 and r < 0:
-                # Diagonale Bewegungskosten mit dem Distanzmultiplikator gewichten (Zielbelohnung bleibt unverändert)
+            if r == 1000:
+                # Terminaler Zielzustand: kein diskontierter Folgezustand
+                self.hatQ[x, y, a] = r
+                self.env.setRunner()
+            elif a >= 4 and r < 0:
+                # Diagonale Bewegungskosten mit dem Distanzmultiplikator gewichten
                 self.hatQ[x, y, a] = self.distance_multiplier * r + var_gamma * np.max(localQ)
             else:
-                # Gerade Richtung oder positive Zielbelohnung ohne Multiplikation
+                # Gerade Richtung ohne Distanzmultiplikator
                 self.hatQ[x, y, a] = r + var_gamma * np.max(localQ)
-            if r == 1000 : self.env.setRunner()
     
     # Funktion um zu sehen, wie gut der Agent trainiert wurde
     def show(self, control_number, temp_dir, output_dir, background_path=None, israndom="yes"):
@@ -184,7 +187,9 @@ class Agent:
         else:
             random_suffix = "_failed"
         
-        filename = Path(output_dir) / f"control_{control_number}{random_suffix}.png"
+        safe_name = Path(str(control_number)).name
+        image_stem = safe_name if safe_name.startswith("control_") else f"control_{safe_name}"
+        filename = Path(output_dir) / f"{image_stem}{random_suffix}.png"
         plt.savefig(
             filename,
             format="png",
@@ -197,7 +202,7 @@ class Agent:
         plt.close()  # Schliesst die Grafik, um Speicher zu sparen
 
         # abspeichern des Pfades als npy-Datei
-        npy_name = f"path_{control_number}{random_suffix}.npy"
+        npy_name = f"path_{safe_name}{random_suffix}.npy"
         save_path = Path(temp_dir) / npy_name
         if save_path:
             full_path = save_path.resolve()
