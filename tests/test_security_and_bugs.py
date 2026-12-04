@@ -902,6 +902,97 @@ def test_pipeline_and_results_reject_bool_and_nonfinite_params(tmp_path):
         saveresults.show_all_results(tmp_path, tmp_path / "out", tmp_path / "m.png", 2, "out.png", mat, dpi=float("nan"))
 
 
+def test_fast_learn_matches_generic_semantics_and_rejects_bad_params(tmp_path):
+    mat = np.array([
+        [-99.0, -1.0, -20.0],
+        [-1.0, -2.0, -1.0],
+        [-20.0, -1.0, 1000.0],
+    ], dtype=float)
+
+    class SubEnv(Environment):
+        pass
+
+    # Deterministic check (epsilon=0): fast path must match generic fallback bit-for-bit
+    env_fast = Environment(mat.copy())
+    env_gen = SubEnv(mat.copy())
+    ag_fast = Agent(env_fast, var_epsilon=0.0, distance_multiplier=1.03)
+    ag_gen = Agent(env_gen, var_epsilon=0.0, distance_multiplier=1.03)
+    # Seed initial Q to exercise diagonal, cardinal, wall-bounce and terminal transitions
+    ag_fast.hatQ[0, 0, 5] = 5.0   # diagonal SE -> (1, 1)
+    ag_gen.hatQ[0, 0, 5] = 5.0
+    ag_fast.hatQ[1, 1, 5] = 5.0   # diagonal SE -> (2, 2) = 1000 (terminal)
+    ag_gen.hatQ[1, 1, 5] = 5.0
+    ag_fast.learn(0.95, 25)
+    ag_gen.learn(0.95, 25)
+    assert np.array_equal(ag_fast.hatQ, ag_gen.hatQ)
+    assert env_fast.sensors() == env_gen.sensors()
+
+    # Reproducibility under np.random.seed with exploration
+    np.random.seed(123)
+    a1 = Agent(Environment(mat.copy()), var_epsilon=0.2, distance_multiplier=1.03)
+    a1.learn(0.95, 500)
+    np.random.seed(123)
+    a2 = Agent(Environment(mat.copy()), var_epsilon=0.2, distance_multiplier=1.03)
+    a2.learn(0.95, 500)
+    assert np.array_equal(a1.hatQ, a2.hatQ)
+    assert a1.hatQ[1, 1, 5] == pytest.approx(1000.0)
+
+    # Strict guards on RL & svgconverter
+    with pytest.raises(ValueError, match="trainCycles"):
+        a1.learn(0.9, 3.5)
+    with pytest.raises(ValueError, match="max_steps"):
+        a1.show("c1", tmp_path, tmp_path, max_steps=10.5)
+    with pytest.raises(ValueError, match="dpi"):
+        a1.show("c1", tmp_path, tmp_path, dpi=float("nan"))
+    with pytest.raises(ValueError, match="plot_dpi"):
+        train_agent(mat, 0.1, 0.9, 5, tmp_path, tmp_path, None, "c1", 1.03, plot_dpi=float("inf"))
+    with pytest.raises(ValueError, match="Timeout"):
+        svgconverter._convert_single_svg(tmp_path / "a.svg", tmp_path / "a.png", "inkscape", dpi=60, timeout=float("nan"))
+    with pytest.raises(ValueError, match="num_processes"):
+        svgconverter.convert_all_svgs(tmp_path, dpi=60, num_processes=True)
+
+
+def test_main_cli_headless_and_controls_parser(tmp_path, monkeypatch):
+    assert pipeline_main.parse_controls_arg("0,0; 1,2; 4,5") == [(0, 0), (1, 2), (4, 5)]
+    for bad in ("", "0,0", "0,0;bad", "-1,0;1,1", "0,1,2;3,4"):
+        with pytest.raises(ValueError):
+            pipeline_main.parse_controls_arg(bad)
+
+    # Missing --output in headless mode must return exit code 1 without invoking Tkinter
+    monkeypatch.setattr(pipeline_main.chfile, "choose_file", lambda: (_ for _ in ()).throw(AssertionError("Tk called")))
+    monkeypatch.setattr(pipeline_main.chfile, "choose_folder", lambda: (_ for _ in ()).throw(AssertionError("Tk called")))
+    assert pipeline_main.cli(["--no-gui"]) == 1
+    assert pipeline_main.cli(["--input", str(tmp_path / "a.svg")]) == 1
+
+    captured = {}
+
+    def fake_run_pipeline(input_svg, output_dir, **kwargs):
+        captured["input_svg"] = input_svg
+        captured["output_dir"] = output_dir
+        captured["kwargs"] = kwargs
+        return {"status": "ok"}
+
+    monkeypatch.setattr(pipeline_main, "run_pipeline", fake_run_pipeline)
+    rc = pipeline_main.cli([
+        "--input", str(tmp_path / "map.svg"),
+        "--output", str(tmp_path / "out"),
+        "--controls", "0,0;2,3",
+        "--dpi", "90",
+        "--train-cycles", "500",
+        "--processes", "1",
+        "--plot-dpi", "72",
+        "--seed", "7",
+        "--no-gui",
+    ])
+    assert rc == 0
+    assert captured["kwargs"]["control_coords"] == [(0, 0), (2, 3)]
+    assert captured["kwargs"]["dpi"] == 90.0
+    assert captured["kwargs"]["trainCycles"] == 500
+    assert captured["kwargs"]["show_results_gui"] is False
+    assert captured["kwargs"]["plot_dpi"] == 72.0
+
+
+
 
 
 
