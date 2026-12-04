@@ -13,6 +13,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+import main as pipeline_main
 from code.reinforcementlearning import Environment, Agent, train_agent
 from code import agenttrainer, pngtocsv, saveresults, scancontrols, segment_matrices, showresults, startandfinish, svgconverter, svgextractor, svgusagetool
 
@@ -43,7 +44,7 @@ def test_show_without_background_image_does_not_crash_and_avoids_double_prefix(t
     env = Environment(mat)
     agent = Agent(env, var_epsilon=0.5, distance_multiplier=1.03)
     agent.learn(var_gamma=1.0, trainCycles=50)
-    agent.show("control_1", tmp_path, tmp_path, background_path=None, israndom="no")
+    agent.show("control_1", tmp_path, tmp_path, background_path=None, israndom="no", dpi=72)
     assert any(tmp_path.glob("control_1_*.png"))
     assert not any(tmp_path.glob("control_control_1_*.png"))
 
@@ -51,7 +52,7 @@ def test_show_without_background_image_does_not_crash_and_avoids_double_prefix(t
 def test_saveresults_uses_1_indexed_segments_and_handles_none_matrix(tmp_path):
     # Agenttrainer writes path_control_1_optimal.npy for 2 controls (1 segment)
     np.save(tmp_path / "path_control_1_optimal.npy", np.array([[0, 0], [0, 1], [1, 1]]))
-    saveresults.show_all_results(tmp_path, tmp_path, tmp_path / "missing.png", 2, "out.png", main_matrix=None)
+    saveresults.show_all_results(tmp_path, tmp_path, tmp_path / "missing.png", 2, "out.png", main_matrix=None, dpi=72)
     assert (tmp_path / "out.png").exists()
 
 
@@ -59,7 +60,7 @@ def test_showresults_headless_saves_and_closes_figures(tmp_path):
     plt.close("all")
     np.save(tmp_path / "path_control_1_optimal.npy", np.array([[0, 0], [0, 1], [1, 1]]))
     mat = np.full((4, 4), -1.0)
-    showresults.show_all_results(tmp_path, tmp_path, tmp_path / "missing.png", 2, mat, 2, show=False)
+    showresults.show_all_results(tmp_path, tmp_path, tmp_path / "missing.png", 2, mat, 2, show=False, dpi=72)
     assert (tmp_path / "all_controls.png").exists()
     assert len(plt.get_fignums()) == 0
 
@@ -214,7 +215,7 @@ def test_agenttrainer_guards_and_single_segment_training(tmp_path):
 
     np.random.seed(0)
     res = agenttrainer.train_all_agents(
-        [mat], 0.5, 1.0, [150], tmp_path / "temp", tmp_path / "out", None, 1.03, num_processes=8
+        [mat], 0.5, 1.0, [150], tmp_path / "temp", tmp_path / "out", None, 1.03, num_processes=8, plot_dpi=72
     )
     assert res == [{"idx": 0, "control": "control_1"}]
     assert (tmp_path / "temp" / "control_1.npy").exists()
@@ -229,12 +230,12 @@ def test_train_agent_sanitizes_control_number_and_blocks_traversal(tmp_path):
     out_dir = tmp_path / "out"
 
     np.random.seed(1)
-    train_agent(mat, 0.5, 1.0, 150, temp_dir, out_dir, None, "../../escape", 1.03)
+    train_agent(mat, 0.5, 1.0, 150, temp_dir, out_dir, None, "../../escape", 1.03, plot_dpi=72)
     assert (temp_dir / "escape.npy").exists()
     assert not (tmp_path / "escape.npy").exists()
 
     # Numeric control_number must also work without TypeError
-    train_agent(mat, 0.5, 1.0, 150, temp_dir, out_dir, None, 7, 1.03)
+    train_agent(mat, 0.5, 1.0, 150, temp_dir, out_dir, None, 7, 1.03, plot_dpi=72)
     assert (temp_dir / "7.npy").exists()
 
     with pytest.raises(ValueError, match="Ungültiger Kontrollpunkt-Name"):
@@ -306,7 +307,7 @@ def test_svgusagetool_parses_css_style_whitespace_and_ignores_non_numeric_toml(t
 def test_saveresults_and_showresults_edge_cases(tmp_path):
     out_dir = tmp_path / "sub_out"
     # Empty path (no npy files) should not fail; traversal filename stays inside out_dir
-    saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "../escaped.png", main_matrix=None)
+    saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "../escaped.png", main_matrix=None, dpi=72)
     assert (out_dir / "escaped.png").exists()
     assert not (tmp_path / "escaped.png").exists()
 
@@ -318,7 +319,7 @@ def test_saveresults_and_showresults_edge_cases(tmp_path):
 
     # Malformed 1D path array must be skipped safely
     np.save(tmp_path / "path_control_1_optimal.npy", np.array([1, 2, 3]))
-    showresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, None, 2, show=False)
+    showresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, None, 2, show=False, dpi=72)
     assert (out_dir / "all_controls.png").exists()
 
 
@@ -485,7 +486,7 @@ def test_full_pipeline_end_to_end(tmp_path, monkeypatch):
     np.random.seed(42)
     cycles = [max(400, int(100 * d)) for d in distances]
     results_list = agenttrainer.train_all_agents(
-        matrices, 0.25, 0.95, cycles, temp_dir, out_dir, None, 1.03, num_processes=1
+        matrices, 0.25, 0.95, cycles, temp_dir, out_dir, None, 1.03, num_processes=1, plot_dpi=72
     )
     assert len(results_list) == 2
     assert (temp_dir / "path_control_1_optimal.npy").exists()
@@ -495,8 +496,8 @@ def test_full_pipeline_end_to_end(tmp_path, monkeypatch):
     main_png = temp_dir / "main_image.png"
     Image.new("RGB", (10, 10), (255, 255, 255)).save(main_png)
     plt.close("all")
-    showresults.show_all_results(temp_dir, out_dir, main_png, len(controls), main_matrix, scale_factor=2, show=False)
-    saveresults.show_all_results(temp_dir, out_dir, main_png, len(controls), "combined_routes.png", main_matrix=main_matrix)
+    showresults.show_all_results(temp_dir, out_dir, main_png, len(controls), main_matrix, scale_factor=2, show=False, dpi=72)
+    saveresults.show_all_results(temp_dir, out_dir, main_png, len(controls), "combined_routes.png", main_matrix=main_matrix, dpi=72)
 
     assert (out_dir / "all_controls.png").exists()
     assert (out_dir / "combined_routes.png").exists()
@@ -527,7 +528,7 @@ def test_agent_show_detects_deterministic_cycle_and_validates_inputs(tmp_path):
     agent.hatQ[0, 0, 1] = 10.0
     agent.hatQ[0, 1, 3] = 10.0
 
-    agent.show("control_cycle", tmp_path, tmp_path, israndom="no")
+    agent.show("control_cycle", tmp_path, tmp_path, israndom="no", dpi=72)
     failed_npy = tmp_path / "path_control_cycle_failed.npy"
     assert failed_npy.exists()
     assert (tmp_path / "control_cycle_failed.png").exists()
@@ -538,7 +539,7 @@ def test_agent_show_detects_deterministic_cycle_and_validates_inputs(tmp_path):
     # Wall collision loop: (0,0) -> North (0) -> stays at (0,0) -> stops after 1 step
     agent.hatQ[0, 0, :] = -5.0
     agent.hatQ[0, 0, 0] = 10.0
-    agent.show("control_wall", tmp_path, tmp_path, israndom="no")
+    agent.show("control_wall", tmp_path, tmp_path, israndom="no", dpi=72)
     wall_path = np.load(tmp_path / "path_control_wall_failed.npy")
     assert wall_path.tolist() == [[0, 0], [0, 0]]
     assert len(plt.get_fignums()) == 0
@@ -623,12 +624,106 @@ def test_saveresults_and_showresults_handle_corrupt_npy_without_figure_leaks(tmp
         saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "..", main_matrix=None)
     assert len(plt.get_fignums()) == 0
 
-    saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "safe.png", main_matrix=None)
+    saveresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, "safe.png", main_matrix=None, dpi=72)
     assert (out_dir / "safe.png").exists()
     assert len(plt.get_fignums()) == 0
 
-    showresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, None, 2, show=False)
+    showresults.show_all_results(tmp_path, out_dir, tmp_path / "missing.png", 2, None, 2, show=False, dpi=72)
     assert (out_dir / "all_controls.png").exists()
+    assert len(plt.get_fignums()) == 0
+
+
+def test_dpi_and_matrix_dim_guards(tmp_path):
+    mat = np.full((3, 3), -1.0)
+    mat[0, 0] = -99.0
+    mat[0, 1] = 1000.0
+    agent = Agent(Environment(mat), var_epsilon=0.0, distance_multiplier=1.03)
+
+    with pytest.raises(ValueError, match="dpi"):
+        agent.show("control_1", tmp_path, tmp_path, israndom="no", dpi=0)
+    with pytest.raises(ValueError, match="plot_dpi"):
+        train_agent(mat, 0.1, 1.0, 1, tmp_path, tmp_path, None, "control_1", 1.03, plot_dpi=0)
+    with pytest.raises(ValueError, match="plot_dpi"):
+        agenttrainer.train_all_agents([mat], 0.1, 1.0, [1], tmp_path, tmp_path, None, 1.03, num_processes=1, plot_dpi=0)
+    with pytest.raises(ValueError, match="dpi"):
+        showresults.show_all_results(tmp_path, tmp_path, tmp_path / "missing.png", 2, None, 2, show=False, dpi=0)
+    with pytest.raises(ValueError, match="2D"):
+        showresults.show_all_results(tmp_path, tmp_path, tmp_path / "missing.png", 2, np.array([1.0, 2.0]), 2, show=False)
+    with pytest.raises(ValueError, match="dpi"):
+        saveresults.show_all_results(tmp_path, tmp_path, tmp_path / "missing.png", 2, "out.png", dpi=0)
+    with pytest.raises(ValueError, match="2D"):
+        saveresults.show_all_results(tmp_path, tmp_path, tmp_path / "missing.png", 2, "out.png", main_matrix=np.array([1.0]))
+
+
+def test_main_run_pipeline_headless_and_guards(tmp_path, monkeypatch):
+    project_dir = tmp_path / "proj"
+    out_dir = tmp_path / "out"
+    (project_dir / "filelist").mkdir(parents=True)
+    (project_dir / "filelist" / "filelist.toml").write_text('[files]\n"501.000_road" = -0.8\n', encoding="utf-8")
+    (project_dir / "filelist" / "controls.toml").write_text('[files]\n"701.000_start" = "start"\n', encoding="utf-8")
+
+    with pytest.raises(FileNotFoundError):
+        pipeline_main.run_pipeline(tmp_path / "nonexistent.svg", out_dir, project_dir=project_dir)
+    with pytest.raises(ValueError, match="dpi"):
+        pipeline_main.run_pipeline(tmp_path / "nonexistent.svg", out_dir, dpi=0)
+    with pytest.raises(ValueError, match="scale_factor"):
+        pipeline_main.run_pipeline(tmp_path / "nonexistent.svg", out_dir, scale_factor=0)
+
+    map_svg = tmp_path / "map.svg"
+    map_svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">'
+        '<g id="501.000_road"><rect x="0" y="0" width="4" height="1" fill="#000"/></g>'
+        '<g id="701.000_start"><polygon points="0,0 1,1 0,1"/></g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+
+    def fake_inkscape(cmd, check=False, timeout=None):
+        export_arg = next(a for a in cmd if str(a).startswith("--export-filename="))
+        out_png = Path(str(export_arg).removeprefix("--export-filename="))
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        size = (8, 8) if out_png.name == "main_image.png" else (4, 4)
+        img = Image.new("RGBA", size, (0, 0, 0, 0))
+        img.putpixel((0, 0), (0, 0, 0, 255))
+        img.save(out_png)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(svgconverter.subprocess, "run", fake_inkscape)
+    monkeypatch.setattr(svgconverter, "find_inkscape_executable", lambda: "inkscape")
+
+    # Cancelled when fewer than 2 controls are selected
+    cancelled = pipeline_main.run_pipeline(
+        map_svg,
+        out_dir / "cancel",
+        project_dir=project_dir,
+        dpi=60,
+        scale_factor=2,
+        trainCycles=50,
+        num_processes=1,
+        control_coords=[(0, 0)],
+        show_results_gui=False,
+        plot_dpi=72,
+    )
+    assert cancelled["status"] == "cancelled"
+
+    # Full run via main.run_pipeline
+    np.random.seed(7)
+    res = pipeline_main.run_pipeline(
+        map_svg,
+        out_dir / "full",
+        project_dir=project_dir,
+        dpi=60,
+        scale_factor=2,
+        trainCycles=200,
+        num_processes=1,
+        control_coords=[(0, 0), (0, 3)],
+        show_results_gui=False,
+        plot_dpi=72,
+    )
+    assert res["status"] == "ok"
+    assert res["controls_count"] == 1
+    assert (out_dir / "full" / "all_controls.png").exists()
+    assert (out_dir / "full" / "temp" / "main_map.csv").exists()
     assert len(plt.get_fignums()) == 0
 
 
