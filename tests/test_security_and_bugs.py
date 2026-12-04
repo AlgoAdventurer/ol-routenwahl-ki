@@ -848,5 +848,44 @@ def test_scancontrols_text_coords_units_and_rl_finite_bool_guards():
         agent.learn(float("inf"), 5)
 
 
+def test_pipeline_and_results_reject_bool_and_nonfinite_params(tmp_path):
+    import main as pipeline_main
+    from code import saveresults, showresults
+
+    dummy_svg = tmp_path / "map.svg"
+    dummy_svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+
+    for bad_kwargs in (
+        {"dpi": True},
+        {"dpi": float("nan")},
+        {"scale_factor": True},
+        {"scale_factor": float("inf")},
+        {"trainCycles": True},
+        {"trainCycles": -10},
+        {"plot_dpi": True},
+        {"plot_dpi": float("nan")},
+    ):
+        with pytest.raises(ValueError):
+            pipeline_main.run_pipeline(dummy_svg, tmp_path / "out", **bad_kwargs)
+
+    mat = np.array([[-1.0, -1.0], [-1.0, -1.0]])
+    with pytest.raises(ValueError, match="gradient"):
+        segment_matrices.generate_segment_matrices(mat, [(0, 0), (1, 1)], gradient=True)
+    with pytest.raises(ValueError, match="gradientStart"):
+        segment_matrices.generate_segment_matrices(mat, [(0, 0), (1, 1)], gradientStart=float("nan"))
+    with pytest.raises(ValueError, match="NaN"):
+        segment_matrices.generate_segment_matrices(np.array([[float("nan"), -1.0], [-1.0, -1.0]]), [(0, 0), (1, 1)])
+    with pytest.raises(ValueError, match="Koordinate"):
+        segment_matrices.generate_segment_matrices(mat, [(True, 0), (1, 1)])
+
+    with pytest.raises(ValueError, match="scale_factor"):
+        showresults.show_all_results(tmp_path, tmp_path / "out", tmp_path / "m.png", 2, mat, True, show=False)
+    with pytest.raises(ValueError, match="dpi"):
+        showresults.show_all_results(tmp_path, tmp_path / "out", tmp_path / "m.png", 2, mat, 1, show=False, dpi=True)
+    with pytest.raises(ValueError, match="dpi"):
+        saveresults.show_all_results(tmp_path, tmp_path / "out", tmp_path / "m.png", 2, "out.png", mat, dpi=float("nan"))
+
+
+
 
 
