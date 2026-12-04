@@ -1386,5 +1386,117 @@ def test_svgusagetool_tiny_scientific_value_does_not_create_dotfile(tmp_path):
     assert (tmp_path / "combined_svgs" / "0.svg").exists()
 
 
+def test_scancontrols_relative_path_commands_arcs_polygons_and_hidden_children(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    (tmp_path / "filelist" / "controls.toml").write_text(
+        '[files]\n"704.000_num.svg" = "numbers"\n"703.000_ctrl.svg" = "controls"\n',
+        encoding="utf-8",
+    )
+    # Control numbers positioned at (110, 200), (210, 50), (310, 120), (410, 310)
+    (tmp_path / "output_svgs" / "704.000_num.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<text x="110" y="200">1</text>'
+        '<text x="210" y="50">2</text>'
+        '<text x="310" y="120">3</text>'
+        '<text x="410" y="310">4</text>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    # Reverse document order to prove accurate center calculation:
+    # - poly_4: <polygon> centered at (410, 310)
+    # - hv_3: M + H/V/h/v relative single-axis path centered at (310, 120)
+    # - rel_ml_2: relative m/l/c path centered at (210, 50) + hidden decoy child near (110, 200)
+    # - arc_1: two-arc circle with compact SVG flags (1020 = large=1, sweep=0, dx=20) centered at (110, 200)
+    (tmp_path / "output_svgs" / "703.000_ctrl.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><g><g stroke="#a0f">'
+        '<g id="poly_4"><polygon points="400,300 420,300 420,320 400,320"/></g>'
+        '<g id="hv_3"><path d="M 300 110 H 320 V 130 h -20 z"/></g>'
+        '<g id="rel_ml_2">'
+        '  <circle display="none" cx="110" cy="200" r="5"/>'
+        '  <path d="m 200,40 l 20,0 0,20 -20,0 z"/>'
+        "</g>"
+        '<g id="arc_1"><path d="M 100,200 a 10,10 0 1020,0 a 10,10 0 10-20,0 z"/></g>'
+        "</g></g></svg>",
+        encoding="utf-8",
+    )
+
+    assert scancontrols.count_controls(str(tmp_path), str(tmp_path)) == 4
+    assert "arc_1" in (tmp_path / "controls" / "control1.svg").read_text(encoding="utf-8")
+    assert "rel_ml_2" in (tmp_path / "controls" / "control2.svg").read_text(encoding="utf-8")
+    assert "hv_3" in (tmp_path / "controls" / "control3.svg").read_text(encoding="utf-8")
+    assert "poly_4" in (tmp_path / "controls" / "control4.svg").read_text(encoding="utf-8")
+
+
+def test_scancontrols_applies_svg_transforms_and_preserves_ancestor_layer_transforms(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    (tmp_path / "filelist" / "controls.toml").write_text(
+        '[files]\n"704.000_num.svg" = "numbers"\n"703.000_ctrl.svg" = "controls"\n',
+        encoding="utf-8",
+    )
+    # Number 1 positioned via PDF-to-SVG matrix(1 0 0 1 250 100); Number 2 via parent <g translate>
+    (tmp_path / "output_svgs" / "704.000_num.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<text transform="matrix(1 0 0 1 250 100)">1</text>'
+        '<g transform="translate(20, 40)"><text x="10" y="10">2</text></g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    # Top layer shifts everything by translate(200, 50); ctrl_a at local (50, 50) -> global (250, 100) = #1!
+    # ctrl_b rotated/translated to global (30, 50) = #2!
+    (tmp_path / "output_svgs" / "703.000_ctrl.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<g id="layer_top" transform="translate(200, 50)">'
+        '  <g id="stroke_grp" stroke="#a0f">'
+        '    <g id="ctrl_b" transform="translate(-170, 0)"><circle cx="0" cy="0" r="5"/></g>'
+        '    <g id="ctrl_a"><path d="M 45 45 L 55 55"/></g>'
+        "  </g>"
+        "</g>"
+        "</svg>",
+        encoding="utf-8",
+    )
+
+    assert scancontrols.count_controls(str(tmp_path), str(tmp_path)) == 2
+    c1 = (tmp_path / "controls" / "control1.svg").read_text(encoding="utf-8")
+    c2 = (tmp_path / "controls" / "control2.svg").read_text(encoding="utf-8")
+    assert "ctrl_a" in c1
+    assert "ctrl_b" in c2
+    # Exported control SVGs must retain ancestor <g transform="translate(200, 50)">
+    assert 'transform="translate(200, 50)"' in c1
+    assert 'transform="translate(200, 50)"' in c2
+
+
+def test_svgusagetool_merges_values_colliding_on_normalized_filename(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    # -1e-13 and 0 both normalize to 0.svg; -20.0 and 20.0 to 20_0.svg; -0.8 and 0.8 to 0_8.svg
+    (tmp_path / "filelist" / "filelist.toml").write_text(
+        '[files]\n"701.000" = -1e-13\n"702.000" = 0\n"501.000" = -20.0\n"502.000" = 20.0\n"503.000" = -0.8\n"504.000" = 0.8\n',
+        encoding="utf-8",
+    )
+    for fname, rid in [
+        ("701.000_a.svg", "zero_sci"),
+        ("702.000_b.svg", "zero_int"),
+        ("501.000_a.svg", "neg_20"),
+        ("502.000_b.svg", "pos_20"),
+        ("503.000_a.svg", "neg_08"),
+        ("504.000_b.svg", "pos_08"),
+    ]:
+        (tmp_path / "output_svgs" / fname).write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg"><rect id="{rid}" width="5" height="5" fill="#111"/></svg>',
+            encoding="utf-8",
+        )
+
+    svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+    z = (tmp_path / "combined_svgs" / "0.svg").read_text(encoding="utf-8")
+    assert "zero_sci" in z and "zero_int" in z
+    t = (tmp_path / "combined_svgs" / "20_0.svg").read_text(encoding="utf-8")
+    assert "neg_20" in t and "pos_20" in t
+    e = (tmp_path / "combined_svgs" / "0_8.svg").read_text(encoding="utf-8")
+    assert "neg_08" in e and "pos_08" in e
+
+
+
 
 

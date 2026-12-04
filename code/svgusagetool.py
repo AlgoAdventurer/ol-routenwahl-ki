@@ -156,6 +156,14 @@ def propagate_group_styles(root: ET.Element) -> None:
         for attr in ['fill', 'stroke', 'style', 'opacity', 'fill-opacity', 'stroke-opacity', 'display', 'visibility']:
             g.attrib.pop(attr, None)
 
+def _value_to_svg_filename(val: int | float) -> str:
+    # clean name: remove '-', replace '.' with '_' (wissenschaftliche Notation festkomma-normalisieren)
+    raw_val = str(val).lstrip('-')
+    if 'e' in raw_val.lower():
+        raw_val = f"{abs(float(val)):.12f}".rstrip('0').rstrip('.') or '0'
+    return raw_val.replace('.', '_') + '.svg'
+
+
 def combine_svgs(temp_dir: str, current_dir: str) -> None:
     """
     Liest filelist.toml aus current_dir/filelist,
@@ -188,8 +196,8 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
     if not os.path.isdir(svg_in):
         raise FileNotFoundError(f'SVG-Input nicht gefunden: {svg_in}')
 
-    # 4) Group files by value
-    groups: dict[float, list[str]] = {}
+    # 4) Group files by normalized output filename so colliding values (e.g. -1e-13 & 0) merge instead of overwriting
+    groups: dict[str, list[str]] = {}
     for fname in os.listdir(svg_in):
         if not fname.lower().endswith('.svg'):
             continue
@@ -202,7 +210,8 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
             print(f"Kein Wert für PREFIX {prefix}, Datei {fname} übersprungen.")
             continue
         val = prefix_map[prefix]
-        groups.setdefault(val, []).append(fname)
+        out_name = _value_to_svg_filename(val)
+        groups.setdefault(out_name, []).append(fname)
 
     # 5) Ensure output folder
     svg_out = os.path.join(temp_dir, 'combined_svgs')
@@ -213,15 +222,10 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
 
     # 6) Merge per group
     svg_out_resolved = Path(svg_out).resolve()
-    for val, files in groups.items():
-        # clean name: remove '-', replace '.' with '_' (wissenschaftliche Notation festkomma-normalisieren)
-        raw_val = str(val).lstrip('-')
-        if 'e' in raw_val.lower():
-            raw_val = f"{abs(float(val)):.12f}".rstrip('0').rstrip('.') or '0'
-        name = raw_val.replace('.', '_') + '.svg'
+    for name, files in groups.items():
         out_path = (svg_out_resolved / name).resolve()
         if not out_path.is_relative_to(svg_out_resolved):
-            raise ValueError(f"Ungültiger Ausgabepfad für Wert {val!r}: {name!r}")
+            raise ValueError(f"Ungültiger Ausgabepfad: {name!r}")
         combined_root = None
         combined_tree = None
 
@@ -319,4 +323,4 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
             combined_tree.write(out_path, encoding='utf-8', xml_declaration=True)
             print(f"Erstellt: {out_path}")
         else:
-            print(f"Keine gültigen SVGs für Wert {val}.")
+            print(f"Keine gültigen SVGs für Gruppe {name}.")
