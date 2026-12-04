@@ -245,6 +245,11 @@ def test_train_agent_sanitizes_control_number_and_blocks_traversal(tmp_path):
 def test_svgconverter_validates_dpi_passes_timeout_and_propagates_failures(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="DPI"):
         svgconverter._convert_single_svg(tmp_path / "a.svg", tmp_path / "a.png", "inkscape", dpi=0)
+    with pytest.raises(ValueError, match="DPI"):
+        svgconverter._convert_single_svg(tmp_path / "a.svg", tmp_path / "a.png", "inkscape", dpi=True)
+    with pytest.raises(ValueError, match="Timeout"):
+        svgconverter.convert_all_svgs(tmp_path, dpi=60, timeout=True)
+    assert svgconverter._convert_single_svg(tmp_path / "missing.svg", tmp_path / "a.png", "inkscape", dpi=60) is False
 
     calls = []
 
@@ -254,6 +259,10 @@ def test_svgconverter_validates_dpi_passes_timeout_and_propagates_failures(tmp_p
             raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
         if "fail.svg" in cmd[1]:
             raise subprocess.CalledProcessError(returncode=1, cmd=cmd)
+        if "silent_empty.svg" not in cmd[1]:
+            export_arg = next(a for a in cmd if str(a).startswith("--export-filename="))
+            out_png = Path(str(export_arg).removeprefix("--export-filename="))
+            Image.new("RGB", (2, 2), (255, 255, 255)).save(out_png)
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(svgconverter.subprocess, "run", fake_run)
@@ -266,12 +275,14 @@ def test_svgconverter_validates_dpi_passes_timeout_and_propagates_failures(tmp_p
     (combined / "ok.svg").write_text("<svg/>", encoding="utf-8")
     out = svgconverter.convert_all_svgs(tmp_path, dpi=60, num_processes=4, timeout=45)
     assert len(out) == 1
+    assert out[0].is_file()
     assert calls[-1][2] == 45
     assert Path(calls[-1][0][1]).is_absolute()
 
     (combined / "timeout.svg").write_text("<svg/>", encoding="utf-8")
     (combined / "fail.svg").write_text("<svg/>", encoding="utf-8")
-    with pytest.raises(RuntimeError, match="2 von 3"):
+    (combined / "silent_empty.svg").write_text("<svg/>", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="3 von 4"):
         svgconverter.convert_all_svgs(tmp_path, dpi=60, num_processes=1, timeout=10)
 
 
@@ -725,6 +736,117 @@ def test_main_run_pipeline_headless_and_guards(tmp_path, monkeypatch):
     assert (out_dir / "full" / "all_controls.png").exists()
     assert (out_dir / "full" / "temp" / "main_map.csv").exists()
     assert len(plt.get_fignums()) == 0
+
+
+def test_svgextractor_disambiguates_sanitized_collisions_and_skips_blank_ids(tmp_path):
+    svg = tmp_path / "collisions.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<rect id="   " width="1" height="1"/>'
+        '<rect id="layer:1" width="1" height="1"/>'
+        '<rect id="layer/1" width="2" height="2"/>'
+        '<rect id="Wald" width="3" height="3"/>'
+        '<rect id="wald" width="4" height="4"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    svgextractor.extract_svg_objects(svg, tmp_path)
+    out_files = sorted(p.name for p in (tmp_path / "output_svgs").glob("*.svg"))
+    assert len(out_files) == 4
+    assert "layer_1.svg" in out_files
+    assert "layer_1_2.svg" in out_files
+    assert "Wald.svg" in out_files
+    assert "wald_2.svg" in out_files
+
+
+def test_pngtocsv_deterministic_tiebreak_skips_dirs_and_validates_background(tmp_path):
+    png_dir = tmp_path / "pngs"
+    png_dir.mkdir()
+    # Directory ending in .png must be skipped safely
+    (png_dir / "5.png").mkdir()
+
+    # Two files with identical numeric value (-1.0) and different dimensions:
+    # alphabetical tie-break guarantees "1.png" (2x2) is sampled first before "1_0.png" (4x4).
+    img_a = Image.new("LA", (2, 2), (0, 0))  # transparent LA -> must composite to white
+    img_a.putpixel((0, 0), (0, 255))
+    img_a.save(png_dir / "1.png")
+
+    img_b = Image.new("L", (4, 4), 255)
+    img_b.putpixel((3, 3), 0)
+    img_b.save(png_dir / "1_0.png")
+
+    with pytest.raises(ValueError, match="background"):
+        pngtocsv.combine_pngs_to_csv(png_dir, tmp_path / "bad.csv", background=float("nan"))
+
+    mat = pngtocsv.combine_pngs_to_csv(png_dir, tmp_path / "ok.csv", background=-1.5)
+    assert mat is not None
+    assert mat.shape == (2, 2)
+    assert mat[0, 0] == pytest.approx(-1.0)
+    assert mat[1, 1] == pytest.approx(-1.0)
+    assert mat[0, 1] == pytest.approx(-1.5)
+
+
+def test_svgusagetool_rejects_nan_inf_non_dict_and_preserves_defs_groups_and_hidden_lines(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+
+    # Non-dict [files] must raise KeyError
+    (tmp_path / "filelist" / "filelist.toml").write_text('files = "invalid"\n', encoding="utf-8")
+    with pytest.raises(KeyError, match=r"\[files\]"):
+        svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+
+    # NaN / Inf values must be ignored; <defs><g> and <line stroke="none"> must stay untouched/hidden
+    (tmp_path / "filelist" / "filelist.toml").write_text(
+        '[files]\n"505.000" = -1.2\n"506.000" = nan\n"507.000" = inf\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "output_svgs" / "505.000_shapes.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<defs><g id="def_grp" fill="#ff0000"><rect id="def_rect" width="5" height="5"/></g></defs>'
+        '<line id="hidden_line" x1="0" y1="0" x2="5" y2="5" stroke="none"/>'
+        '<line id="visible_line" x1="0" y1="1" x2="5" y2="1" stroke="#333"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    (tmp_path / "output_svgs" / "506.000_nan.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+    (tmp_path / "output_svgs" / "507.000_inf.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+
+    svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+    assert not (tmp_path / "combined_svgs" / "nan.svg").exists()
+    assert not (tmp_path / "combined_svgs" / "inf.svg").exists()
+
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring((tmp_path / "combined_svgs" / "1_2.svg").read_text(encoding="utf-8"))
+    by_id = {el.get("id"): el for el in root.iter() if el.get("id")}
+    assert by_id["def_grp"].get("fill") == "#ff0000"
+    assert by_id["def_rect"].get("fill") is None
+    assert by_id["hidden_line"].get("stroke") == "none"
+    assert by_id["hidden_line"].get("fill") == "none"
+    assert by_id["visible_line"].get("stroke") == "black"
+    assert by_id["visible_line"].get("fill") == "none"
+
+
+def test_scancontrols_text_coords_units_and_rl_finite_bool_guards():
+    import xml.etree.ElementTree as ET
+    te = ET.fromstring('<text x="  " y="12.5px"><tspan x="90px">1</tspan></text>')
+    assert scancontrols._text_coords(te) == (90.0, 12.5)
+
+    bad_mat = np.array([[-99.0, float("nan")], [-1.0, 1000.0]])
+    with pytest.raises(ValueError, match="NaN oder Inf"):
+        Environment(bad_mat)
+
+    ok_mat = np.array([[-99.0, -1.0], [-1.0, 1000.0]])
+    env = Environment(ok_mat)
+    with pytest.raises(ValueError, match="distance_multiplier"):
+        Agent(env, var_epsilon=0.1, distance_multiplier=0.0)
+    with pytest.raises(ValueError, match="var_epsilon"):
+        Agent(env, var_epsilon=True, distance_multiplier=1.03)
+    agent = Agent(env, var_epsilon=0.1, distance_multiplier=1.03)
+    with pytest.raises(ValueError, match="trainCycles"):
+        agent.learn(0.9, True)
+    with pytest.raises(ValueError, match="var_gamma"):
+        agent.learn(float("inf"), 5)
+
 
 
 
