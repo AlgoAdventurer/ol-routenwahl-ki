@@ -11,20 +11,43 @@ PREFIX_RE = re.compile(r"(-?\d+\.\d+)")
 DOCTYPE_ENTITY_RE = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
+CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+IMPORTANT_RE = re.compile(r"\s*!important\s*$", re.IGNORECASE)
+ZERO_ALPHA_COLOR_RE = re.compile(
+    r"^(?:rgba|hsla)\s*\([^,]+,[^,]+,[^,]+,\s*(0+(?:\.0+)?%?)\s*\)$",
+    re.IGNORECASE,
+)
+
+
 def _parse_safe_svg(svg_path: str) -> ET.Element:
-    content = Path(svg_path).read_text(encoding="utf-8")
+    content = Path(svg_path).read_text(encoding="utf-8-sig")
     if DOCTYPE_ENTITY_RE.search(content):
         raise ValueError(f"SVG enthält unzulässige DOCTYPE/ENTITY-Deklarationen: {svg_path}")
     return ET.fromstring(content)
 
+
+def _clean_css_value(val: str) -> str:
+    cleaned = CSS_COMMENT_RE.sub("", val).strip()
+    cleaned = IMPORTANT_RE.sub("", cleaned).strip().lower()
+    return cleaned
+
+
+def _normalize_paint(val: str) -> str:
+    cleaned = _clean_css_value(val)
+    if cleaned == "transparent" or ZERO_ALPHA_COLOR_RE.match(cleaned):
+        return "none"
+    return cleaned
+
+
 def _parse_inline_style(style: str) -> dict[str, str]:
     parsed: dict[str, str] = {}
-    for declaration in style.split(';'):
+    cleaned_style = CSS_COMMENT_RE.sub("", style)
+    for declaration in cleaned_style.split(';'):
         if ':' not in declaration:
             continue
         prop, val = declaration.split(':', 1)
         prop_key = prop.strip().lower()
-        prop_val = val.strip().lower()
+        prop_val = _clean_css_value(val)
         if prop_key:
             parsed[prop_key] = prop_val
     return parsed
@@ -65,25 +88,26 @@ def _collect_non_renderable(root: ET.Element) -> set[int]:
 
 def propagate_group_styles(root: ET.Element) -> None:
     """
-    Überträgt fill-/stroke-/style-/display-/visibility-Attribute von <g>-Elementen
-    kaskadierend auf direkte Kindelemente (in Dokumentreihenfolge), damit innere
-    Gruppen und eigene Kind-Attribute stets Vorrang vor äusseren Gruppen behalten.
+    Überträgt fill-/stroke-/style-/display-/visibility-Attribute von <svg>- und
+    <g>-Containern kaskadierend auf direkte Kindelemente (in Dokumentreihenfolge),
+    damit innere Gruppen und eigene Kind-Attribute stets Vorrang vor äusseren behalten.
     """
     non_renderable = _collect_non_renderable(root)
     managed_style_keys = {
         'fill', 'stroke', 'opacity', 'fill-opacity', 'stroke-opacity', 'display', 'visibility',
     }
-    for g in list(root.findall('.//{*}g')):
+    containers = [root, *root.findall('.//{*}g')]
+    for g in containers:
         if id(g) in non_renderable:
             continue
         grp_style = _parse_inline_style(g.get('style', ''))
-        grp_fill = grp_style.get('fill', g.get('fill', '').strip().lower())
-        grp_stroke = grp_style.get('stroke', g.get('stroke', '').strip().lower())
-        grp_opacity = grp_style.get('opacity', g.get('opacity', '').strip().lower())
-        grp_fill_opacity = grp_style.get('fill-opacity', g.get('fill-opacity', '').strip().lower())
-        grp_stroke_opacity = grp_style.get('stroke-opacity', g.get('stroke-opacity', '').strip().lower())
-        grp_display = grp_style.get('display', g.get('display', '').strip().lower())
-        grp_visibility = grp_style.get('visibility', g.get('visibility', '').strip().lower())
+        grp_fill = _normalize_paint(grp_style.get('fill', g.get('fill', '')))
+        grp_stroke = _normalize_paint(grp_style.get('stroke', g.get('stroke', '')))
+        grp_opacity = _clean_css_value(grp_style.get('opacity', g.get('opacity', '')))
+        grp_fill_opacity = _clean_css_value(grp_style.get('fill-opacity', g.get('fill-opacity', '')))
+        grp_stroke_opacity = _clean_css_value(grp_style.get('stroke-opacity', g.get('stroke-opacity', '')))
+        grp_display = _clean_css_value(grp_style.get('display', g.get('display', '')))
+        grp_visibility = _clean_css_value(grp_style.get('visibility', g.get('visibility', '')))
         extra_grp_style = {k: v for k, v in grp_style.items() if k not in managed_style_keys}
 
         # Nur direkte Kinder aktualisieren: innere <g>-Elemente erben zuerst von aussen
@@ -92,11 +116,11 @@ def propagate_group_styles(root: ET.Element) -> None:
             if id(child) in non_renderable:
                 continue
             child_style = _parse_inline_style(child.get('style', ''))
-            child_fill = child_style.get('fill', child.get('fill', '').strip().lower())
-            child_stroke = child_style.get('stroke', child.get('stroke', '').strip().lower())
-            child_fill_opacity = child_style.get('fill-opacity', child.get('fill-opacity', '').strip().lower())
-            child_stroke_opacity = child_style.get('stroke-opacity', child.get('stroke-opacity', '').strip().lower())
-            child_visibility = child_style.get('visibility', child.get('visibility', '').strip().lower())
+            child_fill = _normalize_paint(child_style.get('fill', child.get('fill', '')))
+            child_stroke = _normalize_paint(child_style.get('stroke', child.get('stroke', '')))
+            child_fill_opacity = _clean_css_value(child_style.get('fill-opacity', child.get('fill-opacity', '')))
+            child_stroke_opacity = _clean_css_value(child_style.get('stroke-opacity', child.get('stroke-opacity', '')))
+            child_visibility = _clean_css_value(child_style.get('visibility', child.get('visibility', '')))
 
             if extra_grp_style:
                 merged_map = dict(extra_grp_style)
@@ -190,8 +214,11 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
     # 6) Merge per group
     svg_out_resolved = Path(svg_out).resolve()
     for val, files in groups.items():
-        # clean name: remove '-', replace '.' with '_'
-        name = str(val).lstrip('-').replace('.', '_') + '.svg'
+        # clean name: remove '-', replace '.' with '_' (wissenschaftliche Notation festkomma-normalisieren)
+        raw_val = str(val).lstrip('-')
+        if 'e' in raw_val.lower():
+            raw_val = f"{abs(float(val)):.12f}".rstrip('0').rstrip('.')
+        name = raw_val.replace('.', '_') + '.svg'
         out_path = (svg_out_resolved / name).resolve()
         if not out_path.is_relative_to(svg_out_resolved):
             raise ValueError(f"Ungültiger Ausgabepfad für Wert {val!r}: {name!r}")
@@ -226,13 +253,13 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
                 orig_visibility = elem.get('visibility', '').strip().lower()
                 style_map   = _parse_inline_style(elem.get('style', ''))
 
-                effective_fill   = style_map.get('fill', orig_fill)
-                effective_stroke = style_map.get('stroke', orig_stroke)
-                effective_opacity = style_map.get('opacity', orig_opacity)
-                effective_fill_opacity = style_map.get('fill-opacity', orig_fill_opacity)
-                effective_stroke_opacity = style_map.get('stroke-opacity', orig_stroke_opacity)
-                effective_display = style_map.get('display', orig_display)
-                effective_visibility = style_map.get('visibility', orig_visibility)
+                effective_fill   = _normalize_paint(style_map.get('fill', orig_fill))
+                effective_stroke = _normalize_paint(style_map.get('stroke', orig_stroke))
+                effective_opacity = _clean_css_value(style_map.get('opacity', orig_opacity))
+                effective_fill_opacity = _clean_css_value(style_map.get('fill-opacity', orig_fill_opacity))
+                effective_stroke_opacity = _clean_css_value(style_map.get('stroke-opacity', orig_stroke_opacity))
+                effective_display = _clean_css_value(style_map.get('display', orig_display))
+                effective_visibility = _clean_css_value(style_map.get('visibility', orig_visibility))
 
                 if _is_zero_opacity(effective_fill_opacity):
                     effective_fill = 'none'
@@ -245,7 +272,7 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
                     effective_display == 'none'
                     or effective_visibility in ('hidden', 'collapse')
                     or _is_zero_opacity(effective_opacity)
-                    or (effective_fill == 'none' and effective_stroke == 'none')
+                    or (effective_fill == 'none' and effective_stroke in ('', 'none'))
                 )
 
                 # Linien-Tags immer als reine Stroke-Elemente behandeln (ausser bei expliziter Ausblendung)

@@ -44,8 +44,8 @@ def _sanitize_filename(el_id: str) -> str:
 
 
 def extract_svg_objects(svg_path, temp_dir):
-    # SVG-Datei einlesen
-    with open(svg_path, "r", encoding="utf-8") as file:
+    # SVG-Datei einlesen (utf-8-sig entfernt optionales UTF-8-BOM)
+    with open(svg_path, "r", encoding="utf-8-sig") as file:
         svg_content = file.read()
 
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", svg_content, re.IGNORECASE):
@@ -77,7 +77,7 @@ def extract_svg_objects(svg_path, temp_dir):
     written = 0
     for el_id, el in filtered_elements.items():
         new_soup = BeautifulSoup(features="xml")
-        new_svg = new_soup.new_tag("svg", **svg_attrs)
+        new_svg = new_soup.new_tag("svg", attrs=dict(svg_attrs))
         new_svg.append(copy.copy(el))
         new_soup.append(new_svg)
 

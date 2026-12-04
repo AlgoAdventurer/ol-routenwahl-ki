@@ -12,8 +12,16 @@ from pathlib import Path
 DOCTYPE_ENTITY_RE = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
+CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+IMPORTANT_RE = re.compile(r"\s*!important\s*$", re.IGNORECASE)
+ZERO_ALPHA_COLOR_RE = re.compile(
+    r"^(?:rgba|hsla)\s*\([^,]+,[^,]+,[^,]+,\s*(0+(?:\.0+)?%?)\s*\)$",
+    re.IGNORECASE,
+)
+
+
 def _parse_safe_svg(svg_path: str) -> ET.Element:
-    content = Path(svg_path).read_text(encoding="utf-8")
+    content = Path(svg_path).read_text(encoding="utf-8-sig")
     if DOCTYPE_ENTITY_RE.search(content):
         raise ValueError(f"SVG enthält unzulässige DOCTYPE/ENTITY-Deklarationen: {svg_path}")
     return ET.fromstring(content)
@@ -22,15 +30,21 @@ def _parse_safe_svg(svg_path: str) -> ET.Element:
 NON_RENDERABLE_CONTAINERS = {"defs", "clippath", "mask", "pattern", "symbol", "metadata", "style"}
 
 
+def _clean_css_value(val: str) -> str:
+    cleaned = CSS_COMMENT_RE.sub("", val).strip()
+    return IMPORTANT_RE.sub("", cleaned).strip().lower()
+
+
 def _parse_style_map(style: str) -> dict[str, str]:
     parsed: dict[str, str] = {}
-    for decl in style.split(";"):
+    cleaned_style = CSS_COMMENT_RE.sub("", style)
+    for decl in cleaned_style.split(";"):
         if ":" not in decl:
             continue
         k, v = decl.split(":", 1)
         key = k.strip().lower()
         if key:
-            parsed[key] = v.strip().lower()
+            parsed[key] = _clean_css_value(v)
     return parsed
 
 
@@ -75,10 +89,13 @@ def _collect_hidden_or_non_renderable(root: ET.Element) -> set[int]:
 
 def _has_active_stroke(elem: ET.Element) -> bool:
     style = _parse_style_map(elem.get("style", ""))
-    if "stroke" in style:
-        return bool(style["stroke"] and style["stroke"] != "none")
-    stroke_attr = elem.get("stroke", "").strip().lower()
-    return bool(stroke_attr and stroke_attr != "none")
+    stroke_opacity = style.get("stroke-opacity", _clean_css_value(elem.get("stroke-opacity", "")))
+    if _is_zero_opacity(stroke_opacity):
+        return False
+    stroke_val = style["stroke"] if "stroke" in style else _clean_css_value(elem.get("stroke", ""))
+    if not stroke_val or stroke_val in ("none", "transparent") or ZERO_ALPHA_COLOR_RE.match(stroke_val):
+        return False
+    return True
 
 
 _NUM_RE = re.compile(r"[-+]?(?:\d+\.\d+|\d+|\.\d+)(?:[eE][-+]?\d+)?")

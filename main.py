@@ -76,10 +76,16 @@ def run_pipeline(
         raise ValueError(f"seed muss eine Ganzzahl zwischen 0 und {2**32 - 1} sein (erhalten: {seed!r}).")
 
     current_dir = Path(project_dir).resolve() if project_dir is not None else Path(__file__).parent.resolve()
+    if isinstance(input_svg, str) and not input_svg.strip():
+        raise ValueError("input_svg darf nicht leer sein.")
+    if isinstance(output_dir, str) and not output_dir.strip():
+        raise ValueError("output_dir darf nicht leer sein.")
+    if temp_dir is not None and isinstance(temp_dir, str) and not temp_dir.strip():
+        raise ValueError("temp_dir darf nicht leer sein.")
     input_svg_path = Path(input_svg)
     output_dir_path = Path(output_dir)
-    if not input_svg_path.exists():
-        raise FileNotFoundError(f"Eingabe-SVG nicht gefunden: {input_svg_path}")
+    if not input_svg_path.is_file():
+        raise FileNotFoundError(f"Eingabe-SVG nicht gefunden oder keine Datei: {input_svg_path}")
 
     output_dir_path.mkdir(parents=True, exist_ok=True)
     temp_dir_path = Path(temp_dir) if temp_dir is not None else output_dir_path / "temp"
@@ -247,8 +253,12 @@ def cli(argv=None) -> int:
         print("Wähle den Ordner aus, in dem die Dateien am Ende gespeichert werden...")
         output_dir = chfile.choose_folder()
 
-    if not input_svg or not output_dir:
+    if not (isinstance(input_svg, str) and input_svg.strip()) or not (isinstance(output_dir, str) and output_dir.strip()):
         print("Ungültige Eingabedatei oder Ausgabepfad (im CLI-Modus --input und --output angeben).")
+        return 1
+
+    if temp_dir is not None and (not isinstance(temp_dir, str) or not temp_dir.strip()):
+        print("Ungültiges temporäres Verzeichnis (--temp darf nicht leer sein).")
         return 1
 
     if not create_temp_dir and temp_dir is None and args.input_svg is None:
