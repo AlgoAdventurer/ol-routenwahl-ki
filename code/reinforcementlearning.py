@@ -150,9 +150,11 @@ class Agent:
                     hatQ[x, y, a] = r + var_gamma * max_next_q
     
     # Funktion um zu sehen, wie gut der Agent trainiert wurde
-    def show(self, control_number, temp_dir, output_dir, background_path=None, israndom="yes", max_steps=40000):
+    def show(self, control_number, temp_dir, output_dir, background_path=None, israndom="yes", max_steps=40000, dpi=300):
         if max_steps <= 0:
             raise ValueError(f"max_steps muss grösser als 0 sein (erhalten: {max_steps}).")
+        if dpi <= 0:
+            raise ValueError(f"dpi muss grösser als 0 sein (erhalten: {dpi}).")
         safe_name = _sanitize_control_name(control_number)
         image_stem = safe_name if safe_name.startswith("control_") else f"control_{safe_name}"
 
@@ -243,7 +245,7 @@ class Agent:
             fig.savefig(
                 filename,
                 format="png",
-                dpi=300,               # Auflösung in DPI
+                dpi=dpi,               # Auflösung in DPI
                 bbox_inches="tight"    # schneidet überflüssigen Rand ab
             )
         finally:
@@ -259,7 +261,9 @@ class Agent:
     
 
 # initialisieren des Programmes
-def train_agent(input_matrix, var_epsilon, var_gamma, trainCycles, temp_dir, output_dir, main_png, control_number, distance_multiplier):
+def train_agent(input_matrix, var_epsilon, var_gamma, trainCycles, temp_dir, output_dir, main_png, control_number, distance_multiplier, plot_dpi=300):
+    if plot_dpi <= 0:
+        raise ValueError(f"plot_dpi muss grösser als 0 sein (erhalten: {plot_dpi}).")
     safe_name = _sanitize_control_name(control_number)
     # erstellen der Umgebung
     myenv = Environment(input_matrix)
@@ -278,5 +282,5 @@ def train_agent(input_matrix, var_epsilon, var_gamma, trainCycles, temp_dir, out
         print("Fehler beim Speichern:", e)
 
     # Trainingsresultate anzeigen
-    runner_agent.show(safe_name, temp_dir, output_dir, background_path=main_png, israndom="yes")
-    runner_agent.show(safe_name, temp_dir, output_dir, background_path=main_png, israndom="no")
+    runner_agent.show(safe_name, temp_dir, output_dir, background_path=main_png, israndom="yes", dpi=plot_dpi)
+    runner_agent.show(safe_name, temp_dir, output_dir, background_path=main_png, israndom="no", dpi=plot_dpi)

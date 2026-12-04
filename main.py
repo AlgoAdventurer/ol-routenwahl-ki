@@ -28,82 +28,87 @@ num_processes = cpu_count()  # Anzahl der Prozesse für parallele Verarbeitung
 distance_multiplier = 1.03  # Multiplikator für die diagonale Distanzberechnung
 create_temp_dir = True  # Ob ein temporäres Verzeichnis selbständig erstellt werden soll
 
-if __name__ == "__main__":
-    # aktuelles Verzeichnis abrufen
-    current_dir = Path(__file__).parent.resolve()
+def run_pipeline(
+    input_svg,
+    output_dir,
+    temp_dir=None,
+    *,
+    project_dir=None,
+    dpi=dpi,
+    scale_factor=scale_factor,
+    var_epsilon=var_epsilon,
+    var_gamma=var_gamma,
+    trainCycles=trainCycles,
+    gradient=gradient,
+    gradientStart=gradientStart,
+    num_processes=num_processes,
+    distance_multiplier=distance_multiplier,
+    control_coords=None,
+    show_results_gui=True,
+    plot_dpi=300,
+):
+    """Führt die komplette Routenwahl-Pipeline aus (auch headless/testbar)."""
+    if dpi <= 0:
+        raise ValueError(f"dpi muss grösser als 0 sein (erhalten: {dpi}).")
+    if scale_factor <= 0:
+        raise ValueError(f"scale_factor muss grösser als 0 sein (erhalten: {scale_factor}).")
 
-    # Auswahl der Datei und der Ordner
-    print("Wähle das Input SVG aus...")
-    input_svg = chfile.choose_file()
+    current_dir = Path(project_dir).resolve() if project_dir is not None else Path(__file__).parent.resolve()
+    input_svg_path = Path(input_svg)
+    output_dir_path = Path(output_dir)
+    if not input_svg_path.exists():
+        raise FileNotFoundError(f"Eingabe-SVG nicht gefunden: {input_svg_path}")
 
-    if not create_temp_dir:
-        print("Wähle das Zwischenverzeichnis für die temporären Dateien aus...")
-        temp_dir = chfile.choose_folder()
+    output_dir_path.mkdir(parents=True, exist_ok=True)
+    temp_dir_path = Path(temp_dir) if temp_dir is not None else output_dir_path / "temp"
+    temp_dir_path.mkdir(parents=True, exist_ok=True)
 
-    print("Wähle den Ordner aus, in dem die Dateien am Ende gespeichert werden...")
-    output_dir = chfile.choose_folder()
-
-    # Überprüfen, ob die Eingabedatei und der Ausgabepfad gültig sind
-    if input_svg is None or output_dir is None:
-        print("Ungültige Eingabedatei oder Ausgabepfad.")
-        sys.exit(1)
-    
-    # Erstellen des temporären Verzeichnisses
-    if create_temp_dir:
-        temp_dir = output_dir / "temp"
-        temp_dir.mkdir(parents=True, exist_ok=True)
-    elif temp_dir is None:
-        print("Ungültiges temporäres Verzeichnis.")
-        sys.exit(1)
-
-    # Überprüfen, ob das temporäre Verzeichnis erstellt wurde
-    if not temp_dir.exists():
-        print(f"Fehler beim Erstellen des temporären Verzeichnisses: {temp_dir}")
-        sys.exit(1)
+    main_dpi_val = dpi * scale_factor
 
     # aufteilen der SVG-Datei in einzelne Objekte
-    svgex.extract_svg_objects(input_svg, temp_dir)
+    svgex.extract_svg_objects(input_svg_path, temp_dir_path)
 
     # Kopieren der SVG-Datei in das temporäre Verzeichnis nach Objekten gruppiert
-    svguse.combine_svgs(temp_dir, current_dir)
+    svguse.combine_svgs(temp_dir_path, current_dir)
 
     # Konvertieren der SVG-Dateien in PNGs
-    svgconv.convert_all_svgs(temp_dir, dpi, num_processes)
+    svgconv.convert_all_svgs(temp_dir_path, dpi, num_processes)
 
     # Kopieren der Start- und Endpunkte sowie der Kontrollpunkte. Anschliessendes zählen der Kontrollpunkte
-    controls_count = scancont.count_controls(temp_dir, current_dir)
+    controls_count = scancont.count_controls(temp_dir_path, current_dir)
     print(f"Anzahl der Kontrollpunkte: {controls_count}")
 
     # Hauptbild in voller Auflösung konvertieren
-    main_png = temp_dir / "main_image.png"
+    main_png = temp_dir_path / "main_image.png"
     inkscape_path = svgconv.find_inkscape_executable()
-    if not svgconv._convert_single_svg(input_svg, main_png, inkscape_path, main_dpi):
-        print("Fehler beim Konvertieren des Hauptbildes. Beende.")
-        sys.exit(1)
+    if not svgconv._convert_single_svg(input_svg_path, main_png, inkscape_path, main_dpi_val):
+        raise RuntimeError("Fehler beim Konvertieren des Hauptbildes.")
 
     # PNGs in CSV umwandeln
-    controls_png_dir = Path(temp_dir) / "output_pngs"
-    output_csv = Path(temp_dir) / "main_map.csv"
+    controls_png_dir = temp_dir_path / "output_pngs"
+    output_csv = temp_dir_path / "main_map.csv"
     main_matrix = pngcsv.combine_pngs_to_csv(controls_png_dir, output_csv)
 
     if main_matrix is None:
-        print("Keine gültige Matrix erzeugt. Beende.")
-        sys.exit(1)
+        raise RuntimeError("Keine gültige Matrix erzeugt.")
 
-    # Start- und Endpunkt sowie Kontrollpunkte auswählen
-    if controls_count and controls_count > 0:
-        control_coords = startfin.select_controls(controls_count, main_matrix, main_png)
-    else:
-        print("Keine Kontrollpunkte automatisch erkannt. Freie Auswahl bis 'Fertig'.")
-        control_coords = startfin.select_controls_freeform(main_matrix, main_png)
+    # Start- und Endpunkt sowie Kontrollpunkte auswählen (oder vorab übergebene Koordinaten nutzen)
+    if control_coords is None:
+        if controls_count and controls_count > 0:
+            control_coords = startfin.select_controls(controls_count, main_matrix, main_png)
+        else:
+            print("Keine Kontrollpunkte automatisch erkannt. Freie Auswahl bis 'Fertig'.")
+            control_coords = startfin.select_controls_freeform(main_matrix, main_png)
 
     if control_coords is None or len(control_coords) < 2:
         print("Es wurden zu wenig Punkte gewählt (mind. Start und Ziel). Beende.")
-        sys.exit(0)
+        return {"status": "cancelled", "controls": control_coords or [], "trained": []}
     print(f"Ausgewählte Kontrollpunkte: {control_coords}")
 
     # erstellen der CSV-Dateien und Matrizen für die einzelnen Kontrollpunkte
-    matrices = segmat.generate_segment_matrices(main_matrix, control_coords, gradient=gradient, gradientStart=gradientStart)
+    matrices = segmat.generate_segment_matrices(
+        main_matrix, control_coords, gradient=gradient, gradientStart=gradientStart
+    )
     print(f"Erstellte Matrizen: {len(matrices)}")
 
     # Berechnen der Distanzen zwischen den Kontrollpunkten
@@ -115,7 +120,64 @@ if __name__ == "__main__":
     print(f"Trainingszyklen pro Matrix: {trainCycles_per_matrix}")
 
     # Trainieren des Agenten für jede Matrix
-    trainer.train_all_agents(matrices, var_epsilon, var_gamma, trainCycles_per_matrix, temp_dir, output_dir, main_png, distance_multiplier, num_processes)
+    trained = trainer.train_all_agents(
+        matrices,
+        var_epsilon,
+        var_gamma,
+        trainCycles_per_matrix,
+        temp_dir_path,
+        output_dir_path,
+        main_png,
+        distance_multiplier,
+        num_processes,
+        plot_dpi=plot_dpi,
+    )
 
     # Anzeigen der Trainingsresultate
-    results.show_all_results(temp_dir, output_dir, main_png, len(control_coords), main_matrix, scale_factor)
+    results.show_all_results(
+        temp_dir_path,
+        output_dir_path,
+        main_png,
+        len(control_coords),
+        main_matrix,
+        scale_factor,
+        show=show_results_gui,
+        dpi=plot_dpi,
+    )
+
+    return {
+        "status": "ok",
+        "controls_count": controls_count,
+        "controls": list(control_coords),
+        "trained": trained,
+        "main_matrix": main_matrix,
+    }
+
+
+if __name__ == "__main__":
+    # Auswahl der Datei und der Ordner
+    print("Wähle das Input SVG aus...")
+    input_svg = chfile.choose_file()
+
+    temp_dir = None
+    if not create_temp_dir:
+        print("Wähle das Zwischenverzeichnis für die temporären Dateien aus...")
+        temp_dir = chfile.choose_folder()
+
+    print("Wähle den Ordner aus, in dem die Dateien am Ende gespeichert werden...")
+    output_dir = chfile.choose_folder()
+
+    # Überprüfen, ob die Eingabedatei und der Ausgabepfad gültig sind
+    if input_svg is None or output_dir is None:
+        print("Ungültige Eingabedatei oder Ausgabepfad.")
+        sys.exit(1)
+
+    if not create_temp_dir and temp_dir is None:
+        print("Ungültiges temporäres Verzeichnis.")
+        sys.exit(1)
+
+    try:
+        run_pipeline(input_svg, output_dir, temp_dir=temp_dir)
+    except Exception as exc:
+        print(f"Abbruch: {exc}")
+        sys.exit(1)

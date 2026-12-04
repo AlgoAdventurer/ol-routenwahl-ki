@@ -5,7 +5,11 @@ from PIL import Image
 from pathlib import Path
 
 
-def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, main_matrix=None):
+def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, main_matrix=None, dpi=300):
+    if dpi <= 0:
+        raise ValueError(f"dpi muss grösser als 0 sein (erhalten: {dpi}).")
+    if main_matrix is not None and getattr(main_matrix, "ndim", None) != 2:
+        raise ValueError("main_matrix muss eine 2D-Matrix sein.")
     # Ausgabepfad vor dem Laden/Plotten gegen Traversal absichern (Fail-fast, kein Figure-Leak)
     out_root = Path(output_dir).resolve()
     safe_img_name = Path(str(img_name)).name
@@ -88,6 +92,6 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, m
         if single_path:
             ax.legend(loc="upper right", fontsize="small")
         fig.tight_layout()
-        fig.savefig(filename, format="png", dpi=300, bbox_inches="tight")
+        fig.savefig(filename, format="png", dpi=dpi, bbox_inches="tight")
     finally:
         plt.close(fig)

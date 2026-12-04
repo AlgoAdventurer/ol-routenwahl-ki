@@ -4,7 +4,11 @@ import code.reinforcementlearning as rl
 
 # Hilfsfunktion muss ganz oben im Modul stehen
 def _train_single_agent(task):
-    idx, matrix, var_epsilon, var_gamma, cycles_spec, temp_dir, output_dir, main_png, distance_multiplier = task
+    if len(task) == 10:
+        idx, matrix, var_epsilon, var_gamma, cycles_spec, temp_dir, output_dir, main_png, distance_multiplier, plot_dpi = task
+    else:
+        idx, matrix, var_epsilon, var_gamma, cycles_spec, temp_dir, output_dir, main_png, distance_multiplier = task
+        plot_dpi = 300
     cycles = int(cycles_spec[idx]) if isinstance(cycles_spec, (list, tuple)) else int(cycles_spec)
     control_number = f"control_{idx + 1}"
     # Anzeige, welcher Prozess welchen Agenten trainiert
@@ -20,13 +24,16 @@ def _train_single_agent(task):
         main_png,
         control_number,
         distance_multiplier,
+        plot_dpi=plot_dpi,
     )
     # Rückgabe des Index und der Kontrollpunktnummer für die Fortschrittsanzeige
     return {"idx": idx, "control": control_number}
 
 
 def train_all_agents(matrices, var_epsilon, var_gamma, trainCycles,
-                     temp_dir, output_dir, main_png, distance_multiplier, num_processes=None):
+                     temp_dir, output_dir, main_png, distance_multiplier, num_processes=None, plot_dpi=300):
+    if plot_dpi <= 0:
+        raise ValueError(f"plot_dpi muss grösser als 0 sein (erhalten: {plot_dpi}).")
     # Anzahl der Matrizen bestimmen
     total = len(matrices)
     if total == 0:
@@ -48,7 +55,7 @@ def train_all_agents(matrices, var_epsilon, var_gamma, trainCycles,
 
     # Erstellen der Aufgabenliste für die Pool-Worker
     tasks = [
-        (i, matrices[i], var_epsilon, var_gamma, cycles_per_matrix[i], temp_dir, output_dir, main_png, distance_multiplier)
+        (i, matrices[i], var_epsilon, var_gamma, cycles_per_matrix[i], temp_dir, output_dir, main_png, distance_multiplier, plot_dpi)
         for i in range(total)
     ]
 

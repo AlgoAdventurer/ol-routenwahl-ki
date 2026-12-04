@@ -127,15 +127,26 @@ python main.py
 
 ## Parameter (in `main.py`)
 
-- **dpi**: Basis-DPI für PNG-Export (Standard: 80)
+- **dpi**: Basis-DPI für PNG-Export (Standard: 60)
 - **scale_factor**: Skaliert Anzeige/Resultate (Standard: 3)
-- **var_epsilon**: Explorationsrate des RL-Agenten (Standard: 0.1)
+- **var_epsilon**: Explorationsrate des RL-Agenten (Standard: 0.15)
 - **var_gamma**: Diskontfaktor zukünftiger Belohnungen (Standard: 1)
 - **trainCycles**: Basistrainingszyklen pro Matrix, skaliert mit Distanz (Standard: 300000)
-- **gradient / gradientStart**: Stärke/Startwert für Distanz-Gradient in Segment-Matrizen (Standart: 0.05/0.8)
+- **gradient / gradientStart**: Stärke/Startwert für Distanz-Gradient in Segment-Matrizen (Standard: 0.05/0.8)
 - **distance_multiplier**: Zusatzgewicht für diagonale Schritte (Standard: 1.03)
 - **num_processes**: Anzahl Prozesse (Standard: CPU-Kerne)
 - **create_temp_dir**: Ob `temp` automatisch im Ausgabeordner angelegt wird
+
+
+## Tests & Entwicklung
+
+Die automatisierte Testsuite (`tests/test_security_and_bugs.py`) prüft alle Pipeline-Stufen inklusive Sicherheit (XXE/DOCTYPE-Schutz, Path-Traversal), RL-Zyklenerkennung und End-to-End-Ablauf ohne Inkscape/Tk:
+
+```bash
+python -m pytest -p no:debugging -v
+```
+
+> **Architektur-Hinweis (`code/`-Ordner):** Der Paketordner `code/` überschattet das gleichnamige Python-Standardbibliotheksmodul `code`, das u. a. vom `pytest`-Debugging-Plugin genutzt wird. Deshalb muss `pytest` im Projektstamm mit `-p no:debugging` gestartet werden (eine Umbenennung des Ordners wäre ein Breaking Change für bestehende Importe).
 
 
 ## Tipps & Fehlerbehebung
