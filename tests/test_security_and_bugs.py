@@ -1171,3 +1171,82 @@ def test_pngtocsv_zero_sign_results_guards_segment_coords_and_pipeline_failfast(
         with pytest.raises(ValueError):
             pipeline_main.run_pipeline(tmp_path / "missing.svg", tmp_path / "out", **bad_kwargs)
 
+
+def test_svgusagetool_respects_zero_opacity_and_fill_stroke_opacity(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "filelist" / "filelist.toml").write_text(
+        '[files]\n"501.000" = -0.8\n',
+        encoding="utf-8",
+    )
+    out_svgs = tmp_path / "output_svgs"
+    out_svgs.mkdir()
+    (out_svgs / "501.000_opacity.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<g opacity="0"><rect id="grp_hidden" fill="#000" opacity="1" width="5" height="5"/></g>'
+        '<g style="opacity: 0%"><path id="grp_pct_hidden" fill="#000" d="M0 0 L5 5"/></g>'
+        '<rect id="zero_op" style="opacity: 0" fill="#000" width="5" height="5"/>'
+        '<rect id="zero_fill_op" fill="#000" fill-opacity="0" stroke="none" width="5" height="5"/>'
+        '<line id="zero_stroke_op" x1="0" y1="0" x2="5" y2="5" stroke="#000" stroke-opacity="0"/>'
+        '<g fill-opacity="0">'
+        '<rect id="inherited_zero" fill="#000" stroke="none" width="5" height="5"/>'
+        '<rect id="child_override" fill="#000" fill-opacity="1" stroke="none" width="5" height="5"/>'
+        "</g>"
+        "</svg>",
+        encoding="utf-8",
+    )
+
+    svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring((tmp_path / "combined_svgs" / "0_8.svg").read_text(encoding="utf-8"))
+    by_id = {el.get("id"): el for el in root.iter() if el.get("id")}
+
+    for hidden_id in ("grp_hidden", "grp_pct_hidden", "zero_op", "zero_fill_op", "zero_stroke_op", "inherited_zero"):
+        assert by_id[hidden_id].get("fill") == "none", f"{hidden_id} must stay hidden"
+        assert by_id[hidden_id].get("stroke") == "none", f"{hidden_id} must stay hidden"
+    assert by_id["child_override"].get("fill") == "black"
+    assert by_id["child_override"].get("opacity") == "1"
+
+
+def test_scancontrols_style_priority_hidden_nodes_scientific_path_and_distances_guards(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    (tmp_path / "filelist" / "controls.toml").write_text(
+        '[files]\n"704.000_num.svg" = "numbers"\n"703.000_ctrl.svg" = "controls"\n',
+        encoding="utf-8",
+    )
+    # Hidden/defs <text> near (10,10) must NOT steal label 1 from visible <text> at (90,10)
+    (tmp_path / "output_svgs" / "704.000_num.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<defs><text x="10" y="10">1</text></defs>'
+        '<g display="none"><text x="10" y="10">1</text></g>'
+        '<g opacity="0"><text x="10" y="10">1</text></g>'
+        '<text x="90" y="10">1</text>'
+        '<text x="10" y="10">2</text>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    # First <g> has stroke="#a0f" overridden by inline style="stroke: none" -> must be skipped!
+    # Active <g> contains a hidden control (display="none") and a scientific-notation path near (90,10)
+    (tmp_path / "output_svgs" / "703.000_ctrl.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><g>'
+        '<g id="fake_stroke" stroke="#a0f" style="stroke: none"><g id="wrong_ctrl"><circle cx="1" cy="1" r="1"/></g></g>'
+        '<g id="real_stroke" stroke="none" style="stroke: #a0f">'
+        '<g id="hidden_ctrl" display="none"><circle cx="50" cy="50" r="4"/></g>'
+        '<g id="left_ctrl"><circle cx="10" cy="10" r="4"/></g>'
+        '<g id="sci_right_ctrl"><path d="M 8.8e1 8e0 L 9.2e1 1.2e1"/></g>'
+        "</g></g></svg>",
+        encoding="utf-8",
+    )
+
+    count = scancontrols.count_controls(str(tmp_path), str(tmp_path))
+    assert count == 2
+    assert "sci_right_ctrl" in (tmp_path / "controls" / "control1.svg").read_text(encoding="utf-8")
+    assert "left_ctrl" in (tmp_path / "controls" / "control2.svg").read_text(encoding="utf-8")
+
+    # calculate_distances must validate coordinates and compute exact Euclidean distances
+    assert segment_matrices.calculate_distances([(0, 0), (3, 4), (3, 9)]) == [pytest.approx(5.0), pytest.approx(5.0)]
+    for bad in ([(True, 0), (1, 1)], [(float("nan"), 0), (1, 1)], ["01", (1, 1)], [(0, float("inf")), (1, 1)]):
+        with pytest.raises(ValueError, match="Koordinate"):
+            segment_matrices.calculate_distances(bad)
+
+
