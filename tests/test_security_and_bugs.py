@@ -990,6 +990,105 @@ def test_main_cli_headless_and_controls_parser(tmp_path, monkeypatch):
     assert captured["kwargs"]["trainCycles"] == 500
     assert captured["kwargs"]["show_results_gui"] is False
     assert captured["kwargs"]["plot_dpi"] == 72.0
+    assert captured["kwargs"]["seed"] == 7
+
+
+def test_svgusagetool_nested_group_inheritance_and_hidden_groups(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    (tmp_path / "filelist" / "filelist.toml").write_text('[files]\n"505.000" = -1.5\n', encoding="utf-8")
+    (tmp_path / "output_svgs" / "505.000_nested.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<g id="outer1" fill="none" stroke="#111">'
+        '  <g id="inner1" fill="#ff0000" stroke="none">'
+        '    <rect id="r_inner_wins" width="10" height="10"/>'
+        '  </g>'
+        '  <rect id="r_outer_only" width="10" height="10"/>'
+        '</g>'
+        '<g id="outer_style" style="fill:none; stroke:#222">'
+        '  <g id="inner_attr" fill="#00ff00">'
+        '    <rect id="r_attr_over_parent_style" width="5" height="5"/>'
+        '  </g>'
+        '</g>'
+        '<g id="hidden_display" display="none">'
+        '  <g fill="#000"><rect id="r_disp_hidden" display="inline" width="5" height="5"/></g>'
+        '  <line id="l_disp_hidden" x1="0" y1="0" x2="5" y2="5" stroke="#000"/>'
+        '</g>'
+        '<g id="hidden_vis" visibility="hidden">'
+        '  <rect id="r_vis_hidden" fill="#000" width="5" height="5"/>'
+        '  <rect id="r_vis_override" visibility="visible" fill="#000" width="5" height="5"/>'
+        '</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring((tmp_path / "combined_svgs" / "1_5.svg").read_text(encoding="utf-8"))
+    by_id = {el.get("id"): el for el in root.iter() if el.get("id")}
+
+    # Inner <g fill="#ff0000"> must override outer <g fill="none">
+    assert by_id["r_inner_wins"].get("fill") == "black"
+    # Direct child of outer stays stroke-only (fill="none")
+    assert by_id["r_outer_only"].get("fill") == "none"
+    assert by_id["r_outer_only"].get("stroke") == "black"
+    # Child presentation attribute fill="#00ff00" beats outer inline style="fill:none"
+    assert by_id["r_attr_over_parent_style"].get("fill") == "black"
+    # display="none" hides entire subtree (even with child display="inline" or <line>)
+    assert by_id["r_disp_hidden"].get("fill") == "none"
+    assert by_id["r_disp_hidden"].get("stroke") == "none"
+    assert by_id["l_disp_hidden"].get("fill") == "none"
+    assert by_id["l_disp_hidden"].get("stroke") == "none"
+    # visibility="hidden" hides descendants unless overridden by visibility="visible"
+    assert by_id["r_vis_hidden"].get("fill") == "none"
+    assert by_id["r_vis_hidden"].get("stroke") == "none"
+    assert by_id["r_vis_override"].get("fill") == "black"
+
+
+def test_scancontrols_unit_suffixed_shapes_and_multiprocess_seed_reproducibility(tmp_path):
+    # 1. Unit-suffixed circle & rect coordinates in scancontrols.py
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    (tmp_path / "filelist" / "controls.toml").write_text(
+        '[files]\n"704.000_num.svg" = "numbers"\n"703.000_ctrl.svg" = "controls"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "output_svgs" / "704.000_num.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<text x="90px" y="10px">1</text>'
+        '<text x="10mm" y="10mm">2</text>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    (tmp_path / "output_svgs" / "703.000_ctrl.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><g><g stroke="#a0f">'
+        '<rect id="near_two" x="8mm" y="8mm" width="4mm" height="4mm"/>'
+        '<circle id="near_one" cx="90px" cy="10px" r="5px"/>'
+        "</g></g></svg>",
+        encoding="utf-8",
+    )
+    count = scancontrols.count_controls(str(tmp_path), str(tmp_path))
+    assert count == 2
+    assert "near_one" in (tmp_path / "controls" / "control1.svg").read_text(encoding="utf-8")
+    assert "near_two" in (tmp_path / "controls" / "control2.svg").read_text(encoding="utf-8")
+
+    # 2. Deterministic seed across single-process and multi-process Pool workers
+    mat1 = np.array([[-99.0, -1.0, -1.0], [-1.0, -2.0, 1000.0]], dtype=float)
+    mat2 = np.array([[-99.0, -2.0, -1.0], [-1.0, -1.0, 1000.0]], dtype=float)
+
+    with pytest.raises(ValueError, match="seed"):
+        agenttrainer.train_all_agents([mat1], 0.2, 0.9, [50], tmp_path, tmp_path, None, 1.03, num_processes=1, seed=True)
+    with pytest.raises(ValueError, match="seed"):
+        agenttrainer.train_all_agents([mat1], 0.2, 0.9, [50], tmp_path, tmp_path, None, 1.03, num_processes=1, seed=-1)
+    with pytest.raises(ValueError, match="seed"):
+        pipeline_main.run_pipeline(tmp_path / "x.svg", tmp_path / "out", seed=-5)
+
+    t1, o1 = tmp_path / "t1", tmp_path / "o1"
+    t2, o2 = tmp_path / "t2", tmp_path / "o2"
+    agenttrainer.train_all_agents([mat1, mat2], 0.3, 0.95, [200, 200], t1, o1, None, 1.03, num_processes=1, plot_dpi=72, seed=42)
+    agenttrainer.train_all_agents([mat1, mat2], 0.3, 0.95, [200, 200], t2, o2, None, 1.03, num_processes=2, plot_dpi=72, seed=42)
+    assert np.array_equal(np.load(t1 / "control_1.npy"), np.load(t2 / "control_1.npy"))
+    assert np.array_equal(np.load(t1 / "control_2.npy"), np.load(t2 / "control_2.npy"))
+
 
 
 
