@@ -18,7 +18,7 @@ Der Ablauf in Kurzform:
 - **Betriebssystem**: Getestet unter Windows
 - **Python**: 3.11+ (wegen `tomllib`)
 - **Inkscape**: Muss installiert und im `PATH` auffindbar sein
-- **Python-Pakete**: `beautifulsoup4`, `lxml`, `numpy`, `pandas`, `Pillow`, `matplotlib`, `toml`
+- **Python-Pakete**: `beautifulsoup4`, `lxml`, `numpy`, `Pillow`, `matplotlib` (siehe `requirements.txt`)
 
 Repository klonen:
 ```bash
@@ -29,10 +29,10 @@ cd ol-routenwahl-ki
 Installation (Beispiel):
 ```bash
 python -m venv .venv
-.venv\\Scripts\\pip install beautifulsoup4 lxml numpy pandas Pillow matplotlib toml
+.venv\\Scripts\\pip install -r requirements.txt
 ```
 
-Hinweis: `tkinter` wird für Dateidialoge genutzt und ist bei der Standard-Python-Installation für Windows i. d. R. enthalten.
+Hinweis: `tkinter` wird nur für die interaktiven Dateidialoge genutzt (Lazy-Import) und ist bei der Standard-Python-Installation für Windows i. d. R. enthalten; der Headless-CLI-Modus (`--input`/`--output`/`--controls`/`--no-gui`) funktioniert komplett ohne `tkinter`.
 
 Nutzung:
 ```bash
@@ -84,9 +84,14 @@ Diese Werte bestimmen später die Reihenfolge und den numerischen Beitrag in der
 
 ## Nutzung
 
-1) Programm starten:
+1) Programm interaktiv starten (mit Dateidialogen):
 ```bash
 python main.py
+```
+
+Alternativ komplett headless per CLI (ohne Tkinter/GUI-Fenster, reproduzierbar mit `--seed`):
+```bash
+python main.py --input karte.svg --output ./out --controls "0,0;10,15;25,30" --dpi 60 --train-cycles 50000 --seed 42 --no-gui
 ```
 
 2) Dialoge befolgen:
@@ -127,15 +132,26 @@ python main.py
 
 ## Parameter (in `main.py`)
 
-- **dpi**: Basis-DPI für PNG-Export (Standard: 80)
+- **dpi**: Basis-DPI für PNG-Export (Standard: 60)
 - **scale_factor**: Skaliert Anzeige/Resultate (Standard: 3)
-- **var_epsilon**: Explorationsrate des RL-Agenten (Standard: 0.1)
+- **var_epsilon**: Explorationsrate des RL-Agenten (Standard: 0.15)
 - **var_gamma**: Diskontfaktor zukünftiger Belohnungen (Standard: 1)
 - **trainCycles**: Basistrainingszyklen pro Matrix, skaliert mit Distanz (Standard: 300000)
-- **gradient / gradientStart**: Stärke/Startwert für Distanz-Gradient in Segment-Matrizen (Standart: 0.05/0.8)
+- **gradient / gradientStart**: Stärke/Startwert für Distanz-Gradient in Segment-Matrizen (Standard: 0.05/0.8)
 - **distance_multiplier**: Zusatzgewicht für diagonale Schritte (Standard: 1.03)
 - **num_processes**: Anzahl Prozesse (Standard: CPU-Kerne)
 - **create_temp_dir**: Ob `temp` automatisch im Ausgabeordner angelegt wird
+
+
+## Tests & Entwicklung
+
+Die automatisierte Testsuite (`tests/test_security_and_bugs.py`) prüft alle Pipeline-Stufen inklusive Sicherheit (XXE/DOCTYPE-Schutz, Path-Traversal), RL-Zyklenerkennung und End-to-End-Ablauf ohne Inkscape/Tk:
+
+```bash
+python -m pytest -p no:debugging -v
+```
+
+> **Architektur-Hinweis (`code/`-Ordner):** Der Paketordner `code/` überschattet das gleichnamige Python-Standardbibliotheksmodul `code`, das u. a. vom `pytest`-Debugging-Plugin genutzt wird. Deshalb muss `pytest` im Projektstamm mit `-p no:debugging` gestartet werden (eine Umbenennung des Ordners wäre ein Breaking Change für bestehende Importe).
 
 
 ## Tipps & Fehlerbehebung
