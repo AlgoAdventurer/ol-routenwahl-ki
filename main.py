@@ -57,6 +57,12 @@ def run_pipeline(
         raise ValueError(f"trainCycles muss eine endliche Zahl grösser als 0 sein (erhalten: {trainCycles}).")
     if isinstance(plot_dpi, bool) or not isinstance(plot_dpi, (int, float)) or not math.isfinite(plot_dpi) or plot_dpi <= 0:
         raise ValueError(f"plot_dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {plot_dpi}).")
+    if isinstance(var_epsilon, bool) or not isinstance(var_epsilon, (int, float)) or not math.isfinite(var_epsilon) or not (0 <= var_epsilon <= 1):
+        raise ValueError(f"var_epsilon muss zwischen 0 und 1 liegen (erhalten: {var_epsilon}).")
+    if isinstance(var_gamma, bool) or not isinstance(var_gamma, (int, float)) or not math.isfinite(var_gamma) or not (0 <= var_gamma <= 1):
+        raise ValueError(f"var_gamma muss zwischen 0 und 1 liegen (erhalten: {var_gamma}).")
+    if isinstance(distance_multiplier, bool) or not isinstance(distance_multiplier, (int, float)) or not math.isfinite(distance_multiplier) or distance_multiplier <= 0:
+        raise ValueError(f"distance_multiplier muss eine endliche Zahl grösser als 0 sein (erhalten: {distance_multiplier}).")
 
     current_dir = Path(project_dir).resolve() if project_dir is not None else Path(__file__).parent.resolve()
     input_svg_path = Path(input_svg)

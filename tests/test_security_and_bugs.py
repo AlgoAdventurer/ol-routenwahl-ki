@@ -864,11 +864,27 @@ def test_pipeline_and_results_reject_bool_and_nonfinite_params(tmp_path):
         {"trainCycles": -10},
         {"plot_dpi": True},
         {"plot_dpi": float("nan")},
+        {"var_epsilon": True},
+        {"var_epsilon": 1.5},
+        {"var_gamma": True},
+        {"var_gamma": -0.1},
+        {"distance_multiplier": True},
+        {"distance_multiplier": 0.0},
     ):
         with pytest.raises(ValueError):
             pipeline_main.run_pipeline(dummy_svg, tmp_path / "out", **bad_kwargs)
 
     mat = np.array([[-1.0, -1.0], [-1.0, -1.0]])
+    with pytest.raises(ValueError, match="plot_dpi"):
+        agenttrainer.train_all_agents([mat], 0.1, 0.9, [5], tmp_path, tmp_path, tmp_path / "m.png", 1.03, plot_dpi=True)
+    with pytest.raises(ValueError, match="plot_dpi"):
+        agenttrainer.train_all_agents([mat], 0.1, 0.9, [5], tmp_path, tmp_path, tmp_path / "m.png", 1.03, plot_dpi=float("nan"))
+    with pytest.raises(ValueError, match="Trainingszyklen"):
+        agenttrainer.train_all_agents([mat], 0.1, 0.9, [True], tmp_path, tmp_path, tmp_path / "m.png", 1.03)
+    with pytest.raises(ValueError, match="Trainingszyklen"):
+        agenttrainer.train_all_agents([mat], 0.1, 0.9, [float("nan")], tmp_path, tmp_path, tmp_path / "m.png", 1.03)
+    with pytest.raises(ValueError, match="num_processes"):
+        agenttrainer.train_all_agents([mat], 0.1, 0.9, [5], tmp_path, tmp_path, tmp_path / "m.png", 1.03, num_processes=True)
     with pytest.raises(ValueError, match="gradient"):
         segment_matrices.generate_segment_matrices(mat, [(0, 0), (1, 1)], gradient=True)
     with pytest.raises(ValueError, match="gradientStart"):

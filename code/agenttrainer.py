@@ -1,3 +1,4 @@
+import math
 from multiprocessing import Pool, cpu_count
 import code.reinforcementlearning as rl
 
@@ -32,8 +33,8 @@ def _train_single_agent(task):
 
 def train_all_agents(matrices, var_epsilon, var_gamma, trainCycles,
                      temp_dir, output_dir, main_png, distance_multiplier, num_processes=None, plot_dpi=300):
-    if plot_dpi <= 0:
-        raise ValueError(f"plot_dpi muss grösser als 0 sein (erhalten: {plot_dpi}).")
+    if isinstance(plot_dpi, bool) or not isinstance(plot_dpi, (int, float)) or not math.isfinite(plot_dpi) or plot_dpi <= 0:
+        raise ValueError(f"plot_dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {plot_dpi}).")
     # Anzahl der Matrizen bestimmen
     total = len(matrices)
     if total == 0:
@@ -45,12 +46,17 @@ def train_all_agents(matrices, var_epsilon, var_gamma, trainCycles,
             f"Zu wenige Trainingszyklen ({len(trainCycles)}) für {total} Matrizen angegeben."
         )
 
-    cycles_per_matrix = [int(trainCycles[i]) for i in range(total)]
-    if any(c < 0 for c in cycles_per_matrix):
-        raise ValueError("Trainingszyklen müssen >= 0 sein.")
+    cycles_per_matrix = []
+    for i in range(total):
+        raw_c = trainCycles[i]
+        if isinstance(raw_c, bool) or not isinstance(raw_c, (int, float)) or not math.isfinite(raw_c) or raw_c < 0:
+            raise ValueError(f"Trainingszyklen müssen endliche Zahlen >= 0 sein (erhalten: {raw_c}).")
+        cycles_per_matrix.append(int(raw_c))
 
     requested = num_processes if num_processes is not None else cpu_count()
-    process_count = min(max(1, int(requested)), total)
+    if isinstance(requested, bool) or not isinstance(requested, int):
+        raise ValueError(f"num_processes muss eine Ganzzahl sein (erhalten: {requested}).")
+    process_count = min(max(1, requested), total)
     print(f"Starte Training von {total} Matrizen auf {process_count} Prozessen…")
 
     # Erstellen der Aufgabenliste für die Pool-Worker
