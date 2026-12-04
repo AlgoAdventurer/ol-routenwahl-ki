@@ -1250,3 +1250,127 @@ def test_scancontrols_style_priority_hidden_nodes_scientific_path_and_distances_
             segment_matrices.calculate_distances(bad)
 
 
+def test_svgextractor_root_attrs_bom_and_svgusagetool_fill_none_transparent_important_root_style(tmp_path):
+    # 1. svgextractor: <svg name="map" xmlns:xlink="..."> + UTF-8 BOM must not crash new_tag()
+    src_svg = tmp_path / "bom_xlink.svg"
+    src_svg.write_text(
+        '\ufeff<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'name="map" viewBox="0 0 20 10">'
+        '<g id="501.000_road"><use xlink:href="#sym"/><path d="M0 0 L10 0"/></g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    svgextractor.extract_svg_objects(src_svg, tmp_path)
+    extracted = (tmp_path / "output_svgs" / "501.000_road.svg").read_text(encoding="utf-8")
+    assert 'name="map"' in extracted
+    assert 'viewBox="0 0 20 10"' in extracted
+    assert "xmlns:xlink" in extracted
+
+    # 2. svgusagetool: fill="none" without stroke stays hidden, transparent / !important / CSS comments /
+    #    root <svg> presentation styles / scientific-notation TOML values work cleanly
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "filelist" / "filelist.toml").write_text(
+        '[files]\n"505.000" = -1.5\n"508.000" = -0.00001\n',
+        encoding="utf-8",
+    )
+    out_svgs = tmp_path / "output_svgs"
+    (out_svgs / "505.000_edge.svg").write_text(
+        '\ufeff<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#123456">'
+        '<path id="root_inherited_stroke" d="M0 0 L5 5"/>'
+        '<rect id="artboard_no_stroke" fill="none" stroke="none" width="20" height="10"/>'
+        '<g fill="none" stroke="">'
+        '  <rect id="transparent_rect" fill="transparent" stroke="rgba(0, 0, 0, 0)" width="10" height="10"/>'
+        '  <path id="important_stroke" style="/* cmt */ fill: none !important; stroke: #000 !important" d="M0 1 L5 1"/>'
+        '  <path id="important_hidden" style="fill: transparent !important; stroke: none !important" d="M0 2 L5 2"/>'
+        "</g>"
+        "</svg>",
+        encoding="utf-8",
+    )
+    # Direct <rect fill="none"> with NO stroke attribute on root without stroke must stay hidden
+    (out_svgs / "505.000_plain.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<rect id="bare_fill_none" fill="none" width="20" height="10"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    (out_svgs / "508.000_tiny.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect id="tiny_r" fill="#000" width="2" height="2"/></svg>',
+        encoding="utf-8",
+    )
+    svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring((tmp_path / "combined_svgs" / "1_5.svg").read_text(encoding="utf-8"))
+    by_id = {el.get("id"): el for el in root.iter() if el.get("id")}
+    assert by_id["root_inherited_stroke"].get("fill") == "none"
+    assert by_id["root_inherited_stroke"].get("stroke") == "black"
+    assert by_id["important_stroke"].get("fill") == "none"
+    assert by_id["important_stroke"].get("stroke") == "black"
+    for hidden_id in ("artboard_no_stroke", "transparent_rect", "important_hidden", "bare_fill_none"):
+        assert by_id[hidden_id].get("fill") == "none", f"{hidden_id} must stay hidden"
+        assert by_id[hidden_id].get("stroke") == "none", f"{hidden_id} must stay hidden"
+
+    # Scientific notation value -1e-05 -> 0_00001.svg (compatible with pngtocsv FILENAME_RE)
+    tiny_svg = tmp_path / "combined_svgs" / "0_00001.svg"
+    assert tiny_svg.exists()
+    assert pngtocsv.FILENAME_RE.match("0_00001.png") is not None
+
+
+def test_scancontrols_transparent_stroke_main_temp_guards_and_nonsquare_map(tmp_path):
+    # 1. scancontrols ignores stroke="transparent", stroke-opacity="0", and handles !important + BOM
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    (tmp_path / "filelist" / "controls.toml").write_text(
+        '[files]\n"703.000_ctrl.svg" = "controls"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "output_svgs" / "703.000_ctrl.svg").write_text(
+        '\ufeff<svg xmlns="http://www.w3.org/2000/svg"><g>'
+        '<g id="trans_stroke" stroke="transparent"><g id="skip1"><circle cx="1" cy="1" r="1"/></g></g>'
+        '<g id="zero_op_stroke" stroke="#a0f" stroke-opacity="0"><g id="skip2"><circle cx="2" cy="2" r="1"/></g></g>'
+        '<g id="real_imp_stroke" style="/* ok */ stroke: #a0f !important"><g id="keep1"><circle cx="5" cy="5" r="2"/></g></g>'
+        "</g></svg>",
+        encoding="utf-8",
+    )
+    assert scancontrols.count_controls(str(tmp_path), str(tmp_path)) == 1
+    assert "keep1" in (tmp_path / "controls" / "control1.svg").read_text(encoding="utf-8")
+
+    # 2. main.run_pipeline & cli reject blank --temp / --output and directory as --input
+    map_svg = tmp_path / "map.svg"
+    map_svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="keine Datei"):
+        pipeline_main.run_pipeline(tmp_path, tmp_path / "out")
+    with pytest.raises(ValueError, match="temp_dir"):
+        pipeline_main.run_pipeline(map_svg, tmp_path / "out", temp_dir="   ")
+    with pytest.raises(ValueError, match="output_dir"):
+        pipeline_main.run_pipeline(map_svg, "   ")
+    assert pipeline_main.cli(["--input", str(map_svg), "--output", str(tmp_path / "out"), "--temp", " ", "--no-gui"]) == 1
+    assert pipeline_main.cli(["--input", "  ", "--output", str(tmp_path / "out"), "--no-gui"]) == 1
+
+    # 3. Non-square map (3 rows x 7 cols) end-to-end across pngtocsv -> segment_matrices -> RL -> results
+    png_dir = tmp_path / "ns_pngs"
+    png_dir.mkdir()
+    im = Image.new("RGBA", (7, 3), (0, 0, 0, 0))  # PIL (width=7, height=3)
+    im.putpixel((6, 2), (0, 0, 0, 255))  # x=6 (col 6), y=2 (row 2)
+    im.save(png_dir / "0_5.png")
+    mat = pngtocsv.combine_pngs_to_csv(png_dir, tmp_path / "ns.csv", background=-1.0)
+    assert mat is not None and mat.shape == (3, 7)
+    assert mat[2, 6] == pytest.approx(-0.5)
+
+    seg_mats = segment_matrices.generate_segment_matrices(mat, [(0, 0), (2, 6)], gradient=0.05, gradientStart=0.8)
+    assert len(seg_mats) == 1 and seg_mats[0].shape == (3, 7)
+    t_dir, o_dir = tmp_path / "ns_t", tmp_path / "ns_o"
+    bg = tmp_path / "ns_bg.png"
+    Image.new("RGB", (14, 6), (240, 240, 240)).save(bg)  # scale_factor=2 -> (14, 6)
+    agenttrainer.train_all_agents(seg_mats, 0.25, 0.95, [600], t_dir, o_dir, bg, 1.03, num_processes=1, plot_dpi=72, seed=11)
+    assert (t_dir / "path_control_1_optimal.npy").exists()
+    path = np.load(t_dir / "path_control_1_optimal.npy")
+    assert tuple(path[0]) == (0, 0) and tuple(path[-1]) == (2, 6)
+    showresults.show_all_results(t_dir, o_dir, bg, 2, mat, scale_factor=2, show=False, dpi=72)
+    saveresults.show_all_results(t_dir, o_dir, bg, 2, "ns_combined.png", main_matrix=mat, dpi=72)
+    assert (o_dir / "all_controls.png").exists()
+    assert (o_dir / "ns_combined.png").exists()
+    assert len(plt.get_fignums()) == 0
+
+
+
