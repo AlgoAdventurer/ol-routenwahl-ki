@@ -30,14 +30,19 @@ def _convert_single_svg(svg_path, png_path, inkscape_path, dpi=300, timeout=120)
     Konvertiert eine einzelne SVG-Datei zu PNG mit dem angegebenen Inkscape-Pfad.
     Gibt True bei Erfolg und False bei einem Konvertierungsfehler zurück.
     """
+    if isinstance(dpi, bool):
+        raise ValueError(f"DPI muss grösser als 0 sein (erhalten: {dpi!r}).")
     dpi_int = int(dpi)
     if dpi_int <= 0:
         raise ValueError(f"DPI muss grösser als 0 sein (erhalten: {dpi}).")
-    if timeout is not None and timeout <= 0:
+    if timeout is not None and (isinstance(timeout, bool) or timeout <= 0):
         raise ValueError(f"Timeout muss grösser als 0 sein (erhalten: {timeout}).")
 
     resolved_svg = Path(svg_path).resolve()
     resolved_png = Path(png_path).resolve()
+    if not resolved_svg.is_file():
+        print(f"Eingabe-SVG nicht gefunden: {resolved_svg}")
+        return False
     resolved_png.parent.mkdir(parents=True, exist_ok=True)
     try:
         subprocess.run(
@@ -51,6 +56,9 @@ def _convert_single_svg(svg_path, png_path, inkscape_path, dpi=300, timeout=120)
             check=True,
             timeout=timeout,
         )
+        if not resolved_png.is_file() or resolved_png.stat().st_size == 0:
+            print(f"Fehler bei {resolved_svg.name}: PNG-Ausgabe fehlt oder ist leer ({resolved_png.name})")
+            return False
         return True
     except subprocess.TimeoutExpired:
         print(f"Timeout ({timeout}s) bei {resolved_svg.name}")
@@ -64,9 +72,13 @@ def convert_all_svgs(temp_dir, dpi, num_processes=None, timeout=120):
     Findet alle SVG-Dateien in temp_dir/combined_svgs und wandelt sie in PNGs um,
     speichert sie in temp_dir/output_pngs.
     """
+    if isinstance(dpi, bool):
+        raise ValueError(f"DPI muss grösser als 0 sein (erhalten: {dpi!r}).")
     dpi_int = int(dpi)
     if dpi_int <= 0:
         raise ValueError(f"DPI muss grösser als 0 sein (erhalten: {dpi}).")
+    if timeout is not None and (isinstance(timeout, bool) or timeout <= 0):
+        raise ValueError(f"Timeout muss grösser als 0 sein (erhalten: {timeout}).")
 
     inkscape_path = find_inkscape_executable()
 

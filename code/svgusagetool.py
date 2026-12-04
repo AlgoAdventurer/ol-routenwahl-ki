@@ -1,5 +1,6 @@
 # svg_combiner.py
 
+import math
 import os
 import re
 import tomllib
@@ -55,13 +56,16 @@ def propagate_group_styles(root: ET.Element) -> None:
     auf alle untergeordneten Tag-Elemente, damit bei der
     Normalisierung keine Informationen verloren gehen.
     """
+    non_renderable = _collect_non_renderable(root)
     for g in list(root.findall('.//{*}g')):
+        if id(g) in non_renderable:
+            continue
         grp_fill   = g.get('fill', '')
         grp_stroke = g.get('stroke', '')
         grp_style  = _parse_inline_style(g.get('style', ''))
         # Für alle Nachfahren (außer sich selbst) die Gruppen-Styles
         for child in list(g.iter()):
-            if child is g:
+            if child is g or id(child) in non_renderable:
                 continue
             # style zusammenführen (Kind-Deklarationen haben Vorrang)
             if grp_style:
@@ -89,11 +93,13 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
         raise FileNotFoundError(f'TOML nicht gefunden: {toml_path}')
     with open(toml_path, 'rb') as tf:
         data = tomllib.load(tf).get('files', {})
+    if not isinstance(data, dict):
+        raise KeyError("Erwartetes Format: [files] als dict in filelist.toml")
 
     # 2) Mapping: PREFIX -> value
     prefix_map: dict[str, float] = {}
     for key, val in data.items():
-        if isinstance(val, bool) or not isinstance(val, (int, float)):
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
             print(f"Warnung: Ungültiger numerischer Wert für {key!r}: {val!r}")
             continue
         m = PREFIX_RE.search(key)
@@ -171,11 +177,16 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
                 is_fill   = effective_fill not in ('', 'none')
                 explicitly_hidden = effective_fill == 'none' and effective_stroke == 'none'
 
-                # Linien-Tags immer als reine Stroke-Elemente behandeln
+                # Linien-Tags immer als reine Stroke-Elemente behandeln (ausser bei explizitem stroke="none")
                 if tag in line_tags:
-                    is_stroke = True
-                    is_fill   = False
-                    explicitly_hidden = False
+                    if effective_stroke == 'none':
+                        is_stroke = False
+                        is_fill   = False
+                        explicitly_hidden = True
+                    else:
+                        is_stroke = True
+                        is_fill   = False
+                        explicitly_hidden = False
 
                 # Entferne alle typischen Attribute
                 for a in ['fill', 'stroke', 'style', 'opacity', 'display', 'visibility']:

@@ -13,8 +13,8 @@ RESERVED_WIN_NAMES = {
 
 
 def is_meaningful_id(id_str):
-    id_str = id_str.lower()
-    if id_str.startswith(("path", "g", "id")) or id_str.isnumeric():
+    id_str = str(id_str).strip().lower()
+    if not id_str or id_str.startswith(("path", "g", "id")) or id_str.isnumeric():
         return False
     return True
 
@@ -40,7 +40,7 @@ def extract_svg_objects(svg_path, temp_dir):
     svg_tag = soup.find("svg")
     if svg_tag is None:
         raise ValueError(f"Kein <svg>-Root-Element in '{svg_path}' gefunden.")
-    svg_attrs = {k: v for k, v in svg_tag.attrs.items()}
+    svg_attrs = {k: (list(v) if isinstance(v, list) else v) for k, v in svg_tag.attrs.items()}
 
     # Alle Elemente mit sinnvoller ID sammeln
     elements = soup.find_all(attrs={"id": True})
@@ -50,19 +50,29 @@ def extract_svg_objects(svg_path, temp_dir):
     output_dir = (Path(temp_dir) / "output_svgs").resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Einzel-SVGs schreiben
+    # Einzel-SVGs schreiben (mit Kollisionsschutz, auch case-insensitiv für Windows)
+    used_names: set[str] = set()
+    written = 0
     for el_id, el in filtered_elements.items():
         new_soup = BeautifulSoup(features="xml")
         new_svg = new_soup.new_tag("svg", **svg_attrs)
         new_svg.append(copy.copy(el))
         new_soup.append(new_svg)
 
-        safe_filename = _sanitize_filename(el_id)
+        base_name = _sanitize_filename(el_id)
+        safe_filename = base_name
+        suffix = 2
+        while safe_filename.lower() in used_names:
+            safe_filename = f"{base_name}_{suffix}"
+            suffix += 1
+        used_names.add(safe_filename.lower())
+
         output_path = (output_dir / f"{safe_filename}.svg").resolve()
         if not output_path.is_relative_to(output_dir):
             raise ValueError(f"Ungültiger Zielpfad ausserhalb von output_svgs: {el_id!r}")
 
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(str(new_soup))
+        written += 1
 
-    print(f"{len(filtered_elements)} SVG-Dateien wurden in '{output_dir}' gespeichert.")
+    print(f"{written} SVG-Dateien wurden in '{output_dir}' gespeichert.")

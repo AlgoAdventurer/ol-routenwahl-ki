@@ -1,4 +1,5 @@
 # Importieren der benötigten Bibliotheken
+import math
 import re
 import numpy as np
 from pathlib import Path
@@ -47,6 +48,8 @@ class Environment:
         mat = np.asarray(input_matrix, dtype=float)
         if mat.ndim != 2 or mat.size == 0:
             raise ValueError("Eingabematrix muss eine nicht-leere 2D-Matrix sein.")
+        if not np.all(np.isfinite(mat)):
+            raise ValueError("Eingabematrix darf kein NaN oder Inf enthalten.")
         self.envMatrix = mat
 
         # Startpunkt in der Matrix suchen
@@ -95,11 +98,15 @@ class Environment:
 # initialisieren des Agenten, der die optimale Strategie finden sollte
 class Agent:
     def __init__(self, envMatrix, var_epsilon, distance_multiplier):
+        if isinstance(var_epsilon, bool) or not math.isfinite(float(var_epsilon)):
+            raise ValueError(f"var_epsilon muss eine endliche Zahl sein (erhalten: {var_epsilon!r}).")
+        if isinstance(distance_multiplier, bool) or not math.isfinite(float(distance_multiplier)) or float(distance_multiplier) <= 0:
+            raise ValueError(f"distance_multiplier muss grösser als 0 sein (erhalten: {distance_multiplier!r}).")
         # definieren der Matrix für die Q-Werte inklusive aller Aktionen a (Grösse der Matrix ist Höhe*Breite*Anzahl Aktionen) (Höhe und Breite stammen aus Umgebungsmatrix)
         self.env = envMatrix
-        self.distance_multiplier = distance_multiplier
+        self.distance_multiplier = float(distance_multiplier)
         self.hatQ = np.zeros((self.env.envMatrix.shape[0], self.env.envMatrix.shape[1], 8))
-        self.var_epsilon = var_epsilon
+        self.var_epsilon = float(var_epsilon)
     
     # Aktion auswählen
     def chooseAction(self, x, y):
@@ -114,7 +121,9 @@ class Agent:
     
     # Funktion, um den Agenten zu trainieren
     def learn(self, var_gamma, trainCycles):
-        if trainCycles < 0:
+        if isinstance(var_gamma, bool) or not math.isfinite(float(var_gamma)):
+            raise ValueError(f"var_gamma muss eine endliche Zahl sein (erhalten: {var_gamma!r}).")
+        if isinstance(trainCycles, bool) or trainCycles < 0:
             raise ValueError(f"trainCycles muss >= 0 sein (erhalten: {trainCycles}).")
         env = self.env
         hatQ = self.hatQ
@@ -151,9 +160,9 @@ class Agent:
     
     # Funktion um zu sehen, wie gut der Agent trainiert wurde
     def show(self, control_number, temp_dir, output_dir, background_path=None, israndom="yes", max_steps=40000, dpi=300):
-        if max_steps <= 0:
+        if isinstance(max_steps, bool) or max_steps <= 0:
             raise ValueError(f"max_steps muss grösser als 0 sein (erhalten: {max_steps}).")
-        if dpi <= 0:
+        if isinstance(dpi, bool) or dpi <= 0:
             raise ValueError(f"dpi muss grösser als 0 sein (erhalten: {dpi}).")
         safe_name = _sanitize_control_name(control_number)
         image_stem = safe_name if safe_name.startswith("control_") else f"control_{safe_name}"
@@ -262,7 +271,7 @@ class Agent:
 
 # initialisieren des Programmes
 def train_agent(input_matrix, var_epsilon, var_gamma, trainCycles, temp_dir, output_dir, main_png, control_number, distance_multiplier, plot_dpi=300):
-    if plot_dpi <= 0:
+    if isinstance(plot_dpi, bool) or plot_dpi <= 0:
         raise ValueError(f"plot_dpi muss grösser als 0 sein (erhalten: {plot_dpi}).")
     safe_name = _sanitize_control_name(control_number)
     # erstellen der Umgebung

@@ -34,20 +34,30 @@ def _has_active_stroke(elem: ET.Element) -> bool:
     return False
 
 
+_NUM_RE = re.compile(r"[-+]?(?:\d+\.\d+|\d+|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def _parse_svg_coord(raw: str | None) -> float:
+    if not raw or not raw.strip():
+        return 0.0
+    m = _NUM_RE.search(raw)
+    if not m:
+        raise ValueError(f"Ungültige SVG-Koordinate: {raw!r}")
+    return float(m.group(0))
+
+
 def _text_coords(te: ET.Element) -> tuple[float, float]:
     raw_x = te.get("x")
     raw_y = te.get("y")
-    if raw_x is None or raw_y is None:
+    if raw_x is None or not raw_x.strip() or raw_y is None or not raw_y.strip():
         for child in te.iter():
             if child is te:
                 continue
-            if raw_x is None and child.get("x") is not None:
+            if (raw_x is None or not raw_x.strip()) and child.get("x") is not None and child.get("x", "").strip():
                 raw_x = child.get("x")
-            if raw_y is None and child.get("y") is not None:
+            if (raw_y is None or not raw_y.strip()) and child.get("y") is not None and child.get("y", "").strip():
                 raw_y = child.get("y")
-    x_token = (raw_x or "0").replace(",", " ").split()[0]
-    y_token = (raw_y or "0").replace(",", " ").split()[0]
-    return (float(x_token), float(y_token))
+    return (_parse_svg_coord(raw_x), _parse_svg_coord(raw_y))
 
 def copy_svgs(temp_dir: str, current_dir: str) -> None:
     # 1) TOML-Datei laden
@@ -102,8 +112,8 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
                         if re.search(r"control|posten|control", f.lower()):
                             score += 1
                     prefer.append((score, f))
-                prefer.sort(reverse=True)
-                chosen = prefer[0][1] if prefer else candidates[0]
+                prefer.sort(key=lambda item: (-item[0], item[1]))
+                chosen = prefer[0][1] if prefer else sorted(candidates)[0]
                 return os.path.join(input_dir, chosen)
         return None
 

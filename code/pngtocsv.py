@@ -1,6 +1,7 @@
 # pngtocsv.py
 
 import csv
+import math
 import re
 from pathlib import Path
 import numpy as np
@@ -11,7 +12,8 @@ FILENAME_RE = re.compile(r"^(-?\d+)(?:_(\d+))?\.png$")
 
 def _image_to_grayscale(img: Image.Image, size: tuple[int, int]) -> np.ndarray:
     """Konvertiert ein PNG in Graustufen; transparente Pixel werden auf Weiss gerendert."""
-    has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
+    bands = img.getbands()
+    has_alpha = "A" in bands or "a" in bands or (img.mode == "P" and "transparency" in img.info)
     if has_alpha:
         rgba = img.convert("RGBA")
         white_bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
@@ -23,6 +25,8 @@ def _image_to_grayscale(img: Image.Image, size: tuple[int, int]) -> np.ndarray:
     return np.array(gray)
 
 def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0) -> np.ndarray | None:
+    if isinstance(background, bool) or not math.isfinite(float(background)):
+        raise ValueError(f"background muss eine endliche Zahl sein (erhalten: {background!r}).")
     png_dir = Path(png_dir)
     csv_path = Path(csv_path)
 
@@ -32,6 +36,8 @@ def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0)
     # 1) Liste aller (value, file)-Tupel erstellen
     files_and_values = []
     for png in png_dir.glob("*.png"):
+        if not png.is_file():
+            continue
         m = FILENAME_RE.match(png.name)
         if not m:
             print(f"Überspringe ungültige Datei: {png.name}")
@@ -45,8 +51,8 @@ def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0)
         print(f"Keine gültigen PNG-Dateien in: {png_dir}")
         return
 
-    # 2) Sortieren nach value (ascending: -20, -10, ..., -1, 0, ...)
-    files_and_values.sort(key=lambda tv: tv[0])
+    # 2) Deterministisch sortieren nach (value, Dateiname)
+    files_and_values.sort(key=lambda tv: (tv[0], tv[1].name))
     sorted_pngs = [tv[1] for tv in files_and_values]
 
     # 3) Bildgroesse bestimmen
