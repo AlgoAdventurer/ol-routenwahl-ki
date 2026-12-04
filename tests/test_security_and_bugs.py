@@ -1090,8 +1090,82 @@ def test_scancontrols_unit_suffixed_shapes_and_multiprocess_seed_reproducibility
     assert np.array_equal(np.load(t1 / "control_2.npy"), np.load(t2 / "control_2.npy"))
 
 
+def test_svgextractor_skips_root_defs_reserved_stems_and_filechooser_lazy_tk(tmp_path, monkeypatch):
+    svg = tmp_path / "map.svg"
+    svg.write_text(
+        '<svg id="ol_map_root" xmlns="http://www.w3.org/2000/svg">'
+        '<defs><linearGradient id="water_grad"/><clipPath id="clip_area"><rect id="clip_box" width="5" height="5"/></clipPath></defs>'
+        '<g id="CON.layer"><rect width="2" height="2"/></g>'
+        '<g id="501.000_road"><line x1="0" y1="0" x2="2" y2="2"/></g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    svgextractor.extract_svg_objects(svg, tmp_path)
+    names = sorted(p.name for p in (tmp_path / "output_svgs").glob("*.svg"))
+    assert names == ["501.000_road.svg", "svg_CON.layer.svg"]
+
+    # filechooser must be importable headless and report clear error when tkinter is unavailable
+    from code import filechooser
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "tkinter" or name.startswith("tkinter."):
+            raise ImportError("no tk")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(RuntimeError, match="Tkinter"):
+        filechooser.choose_file()
+    with pytest.raises(RuntimeError, match="Tkinter"):
+        filechooser.choose_folder()
 
 
+def test_pngtocsv_zero_sign_results_guards_segment_coords_and_pipeline_failfast(tmp_path):
+    # 1. pngtocsv must normalize 0.png to 0.0 (never negative zero -0.0)
+    png_dir = tmp_path / "pngs"
+    png_dir.mkdir()
+    img0 = Image.new("L", (2, 2), 255)
+    img0.putpixel((0, 0), 0)
+    img0.save(png_dir / "0.png")
+    csv_path = tmp_path / "zero.csv"
+    mat = pngtocsv.combine_pngs_to_csv(png_dir, csv_path, background=-1.0)
+    assert mat is not None
+    assert mat[0, 0] == 0.0
+    assert "-0.0" not in csv_path.read_text(encoding="utf-8")
 
+    # 2. segment_matrices must reject float and string coordinates instead of silently truncating
+    base = np.full((3, 3), -1.0)
+    for bad_coords in ([(0.7, 0), (2, 2)], ["01", (2, 2)], [(0, 0), (1, 1.5)]):
+        with pytest.raises(ValueError, match="Koordinate"):
+            segment_matrices.generate_segment_matrices(base, bad_coords)
 
+    # 3. saveresults & showresults validate controls_count, skip non-finite .npy and keep non-duplicate segment endpoints
+    with pytest.raises(ValueError, match="controls_count"):
+        saveresults.show_all_results(tmp_path, tmp_path / "out", tmp_path / "m.png", True, "out.png")
+    with pytest.raises(ValueError, match="controls_count"):
+        showresults.show_all_results(tmp_path, tmp_path / "out", tmp_path / "m.png", -1, None, 1, show=False)
+
+    seg_dir = tmp_path / "segs"
+    seg_dir.mkdir()
+    # Segment 1 ends at (0, 2) while segment 2 starts at (1, 0) (disconnected fallback)
+    np.save(seg_dir / "path_control_1_optimal.npy", np.array([[0, 0], [0, 2]], dtype=float))
+    np.save(seg_dir / "path_control_2_optimal.npy", np.array([[float("nan"), 0.0], [1.0, 1.0]], dtype=float))
+    np.save(seg_dir / "path_control_3_optimal.npy", np.array([[1, 0], [2, 2]], dtype=float))
+    saveresults.show_all_results(seg_dir, tmp_path / "out", tmp_path / "m.png", 4, "res.png", main_matrix=base, dpi=72)
+    showresults.show_all_results(seg_dir, tmp_path / "out", tmp_path / "m.png", 4, base, 1, show=False, dpi=72)
+    assert (tmp_path / "out" / "res.png").exists()
+    assert (tmp_path / "out" / "all_controls.png").exists()
+
+    # 4. main.run_pipeline fails fast on invalid gradient/gradientStart/num_processes before SVG/Inkscape stage
+    for bad_kwargs in (
+        {"gradient": float("nan")},
+        {"gradient": True},
+        {"gradientStart": float("inf")},
+        {"num_processes": 0},
+        {"num_processes": True},
+    ):
+        with pytest.raises(ValueError):
+            pipeline_main.run_pipeline(tmp_path / "missing.svg", tmp_path / "out", **bad_kwargs)
 
