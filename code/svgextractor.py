@@ -25,12 +25,12 @@ def is_meaningful_id(id_str):
 
 
 def _is_inside_non_renderable(el) -> bool:
-    parent = el.parent
-    while parent is not None:
-        name = getattr(parent, "name", None)
+    node = el
+    while node is not None:
+        name = getattr(node, "name", None)
         if isinstance(name, str) and name.split(":")[-1].lower() in NON_RENDERABLE_CONTAINERS:
             return True
-        parent = parent.parent
+        node = node.parent
     return False
 
 

@@ -1094,7 +1094,9 @@ def test_svgextractor_skips_root_defs_reserved_stems_and_filechooser_lazy_tk(tmp
     svg = tmp_path / "map.svg"
     svg.write_text(
         '<svg id="ol_map_root" xmlns="http://www.w3.org/2000/svg">'
-        '<defs><linearGradient id="water_grad"/><clipPath id="clip_area"><rect id="clip_box" width="5" height="5"/></clipPath></defs>'
+        '<defs id="defs2"><linearGradient id="water_grad"/><clipPath id="clip_area"><rect id="clip_box" width="5" height="5"/></clipPath></defs>'
+        '<metadata id="metadata5"/>'
+        '<clipPath id="top_clip"><rect width="2" height="2"/></clipPath>'
         '<g id="CON.layer"><rect width="2" height="2"/></g>'
         '<g id="501.000_road"><line x1="0" y1="0" x2="2" y2="2"/></g>'
         "</svg>",
