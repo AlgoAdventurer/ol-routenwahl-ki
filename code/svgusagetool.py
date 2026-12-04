@@ -217,7 +217,7 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
         # clean name: remove '-', replace '.' with '_' (wissenschaftliche Notation festkomma-normalisieren)
         raw_val = str(val).lstrip('-')
         if 'e' in raw_val.lower():
-            raw_val = f"{abs(float(val)):.12f}".rstrip('0').rstrip('.')
+            raw_val = f"{abs(float(val)):.12f}".rstrip('0').rstrip('.') or '0'
         name = raw_val.replace('.', '_') + '.svg'
         out_path = (svg_out_resolved / name).resolve()
         if not out_path.is_relative_to(svg_out_resolved):

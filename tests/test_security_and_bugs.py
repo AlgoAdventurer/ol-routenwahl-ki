@@ -1373,4 +1373,18 @@ def test_scancontrols_transparent_stroke_main_temp_guards_and_nonsquare_map(tmp_
     assert len(plt.get_fignums()) == 0
 
 
+def test_svgusagetool_tiny_scientific_value_does_not_create_dotfile(tmp_path):
+    (tmp_path / "filelist").mkdir()
+    (tmp_path / "output_svgs").mkdir()
+    (tmp_path / "filelist" / "filelist.toml").write_text('[files]\n"701.000" = -1e-13\n', encoding="utf-8")
+    (tmp_path / "output_svgs" / "701.000_tiny.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect id="r1" width="5" height="5" fill="#111"/></svg>',
+        encoding="utf-8",
+    )
+    svgusagetool.combine_svgs(str(tmp_path), str(tmp_path))
+    assert not (tmp_path / "combined_svgs" / ".svg").exists()
+    assert (tmp_path / "combined_svgs" / "0.svg").exists()
+
+
+
 
