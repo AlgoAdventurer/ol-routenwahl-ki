@@ -49,6 +49,7 @@ def run_pipeline(
     control_coords=None,
     show_results_gui=True,
     plot_dpi=300,
+    seed=None,
 ):
     """Führt die komplette Routenwahl-Pipeline aus (auch headless/testbar)."""
     if isinstance(dpi, bool) or not isinstance(dpi, (int, float)) or not math.isfinite(dpi) or dpi <= 0:
@@ -65,6 +66,8 @@ def run_pipeline(
         raise ValueError(f"var_gamma muss zwischen 0 und 1 liegen (erhalten: {var_gamma}).")
     if isinstance(distance_multiplier, bool) or not isinstance(distance_multiplier, (int, float)) or not math.isfinite(distance_multiplier) or distance_multiplier <= 0:
         raise ValueError(f"distance_multiplier muss eine endliche Zahl grösser als 0 sein (erhalten: {distance_multiplier}).")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not (0 <= seed < 2**32)):
+        raise ValueError(f"seed muss eine Ganzzahl zwischen 0 und {2**32 - 1} sein (erhalten: {seed!r}).")
 
     current_dir = Path(project_dir).resolve() if project_dir is not None else Path(__file__).parent.resolve()
     input_svg_path = Path(input_svg)
@@ -144,6 +147,7 @@ def run_pipeline(
         distance_multiplier,
         num_processes,
         plot_dpi=plot_dpi,
+        seed=seed,
     )
 
     # Anzeigen der Trainingsresultate
@@ -248,6 +252,8 @@ def cli(argv=None) -> int:
     try:
         parsed_controls = parse_controls_arg(args.controls) if args.controls is not None else None
         if args.seed is not None:
+            if not (0 <= args.seed < 2**32):
+                raise ValueError(f"seed muss zwischen 0 und {2**32 - 1} liegen (erhalten: {args.seed}).")
             np.random.seed(args.seed)
         res = run_pipeline(
             input_svg,
@@ -265,6 +271,7 @@ def cli(argv=None) -> int:
             control_coords=parsed_controls,
             show_results_gui=not args.no_gui,
             plot_dpi=args.plot_dpi,
+            seed=args.seed,
         )
         return 0 if res.get("status") == "ok" else 1
     except Exception as exc:

@@ -1,15 +1,21 @@
 import math
 from multiprocessing import Pool, cpu_count
+import numpy as np
 import code.reinforcementlearning as rl
 
 
 # Hilfsfunktion muss ganz oben im Modul stehen
 def _train_single_agent(task):
-    if len(task) == 10:
+    worker_seed = None
+    if len(task) == 11:
+        idx, matrix, var_epsilon, var_gamma, cycles_spec, temp_dir, output_dir, main_png, distance_multiplier, plot_dpi, worker_seed = task
+    elif len(task) == 10:
         idx, matrix, var_epsilon, var_gamma, cycles_spec, temp_dir, output_dir, main_png, distance_multiplier, plot_dpi = task
     else:
         idx, matrix, var_epsilon, var_gamma, cycles_spec, temp_dir, output_dir, main_png, distance_multiplier = task
         plot_dpi = 300
+    if worker_seed is not None:
+        np.random.seed(int(worker_seed))
     cycles = int(cycles_spec[idx]) if isinstance(cycles_spec, (list, tuple)) else int(cycles_spec)
     control_number = f"control_{idx + 1}"
     # Anzeige, welcher Prozess welchen Agenten trainiert
@@ -32,9 +38,12 @@ def _train_single_agent(task):
 
 
 def train_all_agents(matrices, var_epsilon, var_gamma, trainCycles,
-                     temp_dir, output_dir, main_png, distance_multiplier, num_processes=None, plot_dpi=300):
+                     temp_dir, output_dir, main_png, distance_multiplier, num_processes=None, plot_dpi=300, seed=None):
     if isinstance(plot_dpi, bool) or not isinstance(plot_dpi, (int, float)) or not math.isfinite(plot_dpi) or plot_dpi <= 0:
         raise ValueError(f"plot_dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {plot_dpi}).")
+    if seed is not None:
+        if isinstance(seed, bool) or not isinstance(seed, int) or not (0 <= seed < 2**32):
+            raise ValueError(f"seed muss eine Ganzzahl zwischen 0 und {2**32 - 1} sein (erhalten: {seed!r}).")
     # Anzahl der Matrizen bestimmen
     total = len(matrices)
     if total == 0:
@@ -59,9 +68,21 @@ def train_all_agents(matrices, var_epsilon, var_gamma, trainCycles,
     process_count = min(max(1, requested), total)
     print(f"Starte Training von {total} Matrizen auf {process_count} Prozessen…")
 
-    # Erstellen der Aufgabenliste für die Pool-Worker
+    # Erstellen der Aufgabenliste für die Pool-Worker (inkl. deterministischem Worker-Seed)
     tasks = [
-        (i, matrices[i], var_epsilon, var_gamma, cycles_per_matrix[i], temp_dir, output_dir, main_png, distance_multiplier, plot_dpi)
+        (
+            i,
+            matrices[i],
+            var_epsilon,
+            var_gamma,
+            cycles_per_matrix[i],
+            temp_dir,
+            output_dir,
+            main_png,
+            distance_multiplier,
+            plot_dpi,
+            (seed + i) % (2**32) if seed is not None else None,
+        )
         for i in range(total)
     ]
 

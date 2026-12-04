@@ -52,31 +52,52 @@ def _collect_non_renderable(root: ET.Element) -> set[int]:
 
 def propagate_group_styles(root: ET.Element) -> None:
     """
-    Überträgt fill-/stroke-/style-Attribute von <g>-Elementen
-    auf alle untergeordneten Tag-Elemente, damit bei der
-    Normalisierung keine Informationen verloren gehen.
+    Überträgt fill-/stroke-/style-/display-/visibility-Attribute von <g>-Elementen
+    kaskadierend auf direkte Kindelemente (in Dokumentreihenfolge), damit innere
+    Gruppen und eigene Kind-Attribute stets Vorrang vor äusseren Gruppen behalten.
     """
     non_renderable = _collect_non_renderable(root)
+    managed_style_keys = {'fill', 'stroke', 'opacity', 'display', 'visibility'}
     for g in list(root.findall('.//{*}g')):
         if id(g) in non_renderable:
             continue
-        grp_fill   = g.get('fill', '')
-        grp_stroke = g.get('stroke', '')
-        grp_style  = _parse_inline_style(g.get('style', ''))
-        # Für alle Nachfahren (außer sich selbst) die Gruppen-Styles
-        for child in list(g.iter()):
-            if child is g or id(child) in non_renderable:
+        grp_style = _parse_inline_style(g.get('style', ''))
+        grp_fill = grp_style.get('fill', g.get('fill', '').strip().lower())
+        grp_stroke = grp_style.get('stroke', g.get('stroke', '').strip().lower())
+        grp_display = grp_style.get('display', g.get('display', '').strip().lower())
+        grp_visibility = grp_style.get('visibility', g.get('visibility', '').strip().lower())
+        extra_grp_style = {k: v for k, v in grp_style.items() if k not in managed_style_keys}
+
+        # Nur direkte Kinder aktualisieren: innere <g>-Elemente erben zuerst von aussen
+        # und reichen anschliessend den kombinierten Stil an ihre eigenen Kinder weiter.
+        for child in list(g):
+            if id(child) in non_renderable:
                 continue
-            # style zusammenführen (Kind-Deklarationen haben Vorrang)
-            if grp_style:
-                merged_map = dict(grp_style)
-                merged_map.update(_parse_inline_style(child.get('style', '')))
+            child_style = _parse_inline_style(child.get('style', ''))
+            child_fill = child_style.get('fill', child.get('fill', '').strip().lower())
+            child_stroke = child_style.get('stroke', child.get('stroke', '').strip().lower())
+            child_visibility = child_style.get('visibility', child.get('visibility', '').strip().lower())
+
+            if extra_grp_style:
+                merged_map = dict(extra_grp_style)
+                merged_map.update(child_style)
                 child.set('style', _format_inline_style(merged_map))
-            # inline-Attribute übertragen, falls nicht vorhanden
-            if grp_fill and child.get('fill') in (None, ''):
+
+            # display="none" blendet laut SVG-Spezifikation den gesamten Teilbaum aus
+            if grp_display == 'none':
+                child.set('display', 'none')
+                if 'display' in child_style:
+                    child_style = _parse_inline_style(child.get('style', ''))
+                    child_style['display'] = 'none'
+                    child.set('style', _format_inline_style(child_style))
+            elif grp_visibility in ('hidden', 'collapse') and not child_visibility:
+                child.set('visibility', grp_visibility)
+
+            if grp_fill and not child_fill:
                 child.set('fill', grp_fill)
-            if grp_stroke and child.get('stroke') in (None, ''):
+            if grp_stroke and not child_stroke:
                 child.set('stroke', grp_stroke)
+
         # Gruppen-Attribute entfernen
         for attr in ['fill', 'stroke', 'style', 'opacity', 'display', 'visibility']:
             g.attrib.pop(attr, None)
@@ -168,17 +189,25 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
                     continue
                 orig_fill   = elem.get('fill', '').strip().lower()
                 orig_stroke = elem.get('stroke', '').strip().lower()
+                orig_display = elem.get('display', '').strip().lower()
+                orig_visibility = elem.get('visibility', '').strip().lower()
                 style_map   = _parse_inline_style(elem.get('style', ''))
 
                 effective_fill   = style_map.get('fill', orig_fill)
                 effective_stroke = style_map.get('stroke', orig_stroke)
+                effective_display = style_map.get('display', orig_display)
+                effective_visibility = style_map.get('visibility', orig_visibility)
 
                 is_stroke = effective_stroke not in ('', 'none')
                 is_fill   = effective_fill not in ('', 'none')
-                explicitly_hidden = effective_fill == 'none' and effective_stroke == 'none'
+                explicitly_hidden = (
+                    effective_display == 'none'
+                    or effective_visibility in ('hidden', 'collapse')
+                    or (effective_fill == 'none' and effective_stroke == 'none')
+                )
 
-                # Linien-Tags immer als reine Stroke-Elemente behandeln (ausser bei explizitem stroke="none")
-                if tag in line_tags:
+                # Linien-Tags immer als reine Stroke-Elemente behandeln (ausser bei expliziter Ausblendung)
+                if tag in line_tags and not explicitly_hidden:
                     if effective_stroke == 'none':
                         is_stroke = False
                         is_fill   = False

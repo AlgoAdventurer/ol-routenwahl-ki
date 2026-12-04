@@ -155,17 +155,17 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
             sh = elem if elem.tag == shape_tag else elem.find(f".//{shape_tag}")
             if sh is not None and sh.get("cx") is not None and sh.get("cy") is not None:
                 try:
-                    return (float(sh.get("cx", "0")), float(sh.get("cy", "0")))
+                    return (_parse_svg_coord(sh.get("cx")), _parse_svg_coord(sh.get("cy")))
                 except ValueError:
                     pass
         rect_tag = f"{{{ns}}}rect" if ns else "rect"
         rc = elem if elem.tag == rect_tag else elem.find(f".//{rect_tag}")
         if rc is not None and rc.get("x") is not None and rc.get("y") is not None:
             try:
-                rx = float(rc.get("x", "0"))
-                ry = float(rc.get("y", "0"))
-                rw = float(rc.get("width", "0"))
-                rh = float(rc.get("height", "0"))
+                rx = _parse_svg_coord(rc.get("x"))
+                ry = _parse_svg_coord(rc.get("y"))
+                rw = _parse_svg_coord(rc.get("width"))
+                rh = _parse_svg_coord(rc.get("height"))
                 return (rx + rw / 2, ry + rh / 2)
             except ValueError:
                 pass
@@ -221,7 +221,8 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
             if not objs:
                 circle_tag = f"{{{ns}}}circle" if ns else "circle"
                 ellipse_tag = f"{{{ns}}}ellipse" if ns else "ellipse"
-                objs = [c for c in list(stroke) if c.tag in (path_tag, circle_tag, ellipse_tag)]
+                rect_tag = f"{{{ns}}}rect" if ns else "rect"
+                objs = [c for c in list(stroke) if c.tag in (path_tag, circle_tag, ellipse_tag, rect_tag)]
             if not objs:
                 continue
             # Zentren berechnen
