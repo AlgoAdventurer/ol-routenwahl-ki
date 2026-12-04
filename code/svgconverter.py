@@ -1,5 +1,6 @@
 # svgconverter.py
 
+import math
 from pathlib import Path
 from multiprocessing import Pool, cpu_count
 import subprocess
@@ -30,13 +31,13 @@ def _convert_single_svg(svg_path, png_path, inkscape_path, dpi=300, timeout=120)
     Konvertiert eine einzelne SVG-Datei zu PNG mit dem angegebenen Inkscape-Pfad.
     Gibt True bei Erfolg und False bei einem Konvertierungsfehler zurück.
     """
-    if isinstance(dpi, bool):
-        raise ValueError(f"DPI muss grösser als 0 sein (erhalten: {dpi!r}).")
+    if isinstance(dpi, bool) or not isinstance(dpi, (int, float)) or not math.isfinite(dpi):
+        raise ValueError(f"DPI muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi!r}).")
     dpi_int = int(dpi)
     if dpi_int <= 0:
-        raise ValueError(f"DPI muss grösser als 0 sein (erhalten: {dpi}).")
-    if timeout is not None and (isinstance(timeout, bool) or timeout <= 0):
-        raise ValueError(f"Timeout muss grösser als 0 sein (erhalten: {timeout}).")
+        raise ValueError(f"DPI muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi}).")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError(f"Timeout muss eine endliche Zahl grösser als 0 sein (erhalten: {timeout!r}).")
 
     resolved_svg = Path(svg_path).resolve()
     resolved_png = Path(png_path).resolve()
@@ -72,13 +73,15 @@ def convert_all_svgs(temp_dir, dpi, num_processes=None, timeout=120):
     Findet alle SVG-Dateien in temp_dir/combined_svgs und wandelt sie in PNGs um,
     speichert sie in temp_dir/output_pngs.
     """
-    if isinstance(dpi, bool):
-        raise ValueError(f"DPI muss grösser als 0 sein (erhalten: {dpi!r}).")
+    if isinstance(dpi, bool) or not isinstance(dpi, (int, float)) or not math.isfinite(dpi):
+        raise ValueError(f"DPI muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi!r}).")
     dpi_int = int(dpi)
     if dpi_int <= 0:
-        raise ValueError(f"DPI muss grösser als 0 sein (erhalten: {dpi}).")
-    if timeout is not None and (isinstance(timeout, bool) or timeout <= 0):
-        raise ValueError(f"Timeout muss grösser als 0 sein (erhalten: {timeout}).")
+        raise ValueError(f"DPI muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi}).")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError(f"Timeout muss eine endliche Zahl grösser als 0 sein (erhalten: {timeout!r}).")
+    if num_processes is not None and (isinstance(num_processes, bool) or not isinstance(num_processes, int)):
+        raise ValueError(f"num_processes muss eine Ganzzahl sein (erhalten: {num_processes!r}).")
 
     inkscape_path = find_inkscape_executable()
 

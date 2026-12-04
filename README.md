@@ -84,9 +84,14 @@ Diese Werte bestimmen später die Reihenfolge und den numerischen Beitrag in der
 
 ## Nutzung
 
-1) Programm starten:
+1) Programm interaktiv starten (mit Dateidialogen):
 ```bash
 python main.py
+```
+
+Alternativ komplett headless per CLI (ohne Tkinter/GUI-Fenster, reproduzierbar mit `--seed`):
+```bash
+python main.py --input karte.svg --output ./out --controls "0,0;10,15;25,30" --dpi 60 --train-cycles 50000 --seed 42 --no-gui
 ```
 
 2) Dialoge befolgen:

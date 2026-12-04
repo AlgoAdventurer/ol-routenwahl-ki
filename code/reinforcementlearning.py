@@ -121,49 +121,155 @@ class Agent:
     
     # Funktion, um den Agenten zu trainieren
     def learn(self, var_gamma, trainCycles):
-        if isinstance(var_gamma, bool) or not math.isfinite(float(var_gamma)):
+        if isinstance(var_gamma, bool) or not isinstance(var_gamma, (int, float, np.number)) or not math.isfinite(float(var_gamma)):
             raise ValueError(f"var_gamma muss eine endliche Zahl sein (erhalten: {var_gamma!r}).")
-        if isinstance(trainCycles, bool) or trainCycles < 0:
-            raise ValueError(f"trainCycles muss >= 0 sein (erhalten: {trainCycles}).")
+        if isinstance(trainCycles, bool) or not isinstance(trainCycles, (int, np.integer)) or int(trainCycles) < 0:
+            raise ValueError(f"trainCycles muss eine Ganzzahl >= 0 sein (erhalten: {trainCycles!r}).")
+        cycles = int(trainCycles)
+        if cycles == 0:
+            return
+        gamma = float(var_gamma)
         env = self.env
         hatQ = self.hatQ
         dist_mult = self.distance_multiplier
+
+        # Schneller In-Memory-Pfad ohne NumPy-Skalar-Indexierung (identische Q-Update-Semantik)
+        if type(env) is Environment and type(self).chooseAction is Agent.chooseAction:
+            h, w = env.envMatrix.shape
+            env_flat = env.envMatrix.ravel().tolist()
+            q_flat = hatQ.ravel().tolist()
+            start_x, start_y = env.StartX, env.StartY
+            x, y = env.runnerX, env.runnerY
+            eps = self.var_epsilon
+            dxs = (-1, 0, 1, 0, -1, 1, 1, -1)
+            dys = (0, 1, 0, -1, 1, 1, -1, -1)
+            chunk_size = 16384
+            rem = cycles
+            while rem > 0:
+                n = chunk_size if rem > chunk_size else rem
+                rem -= n
+                if eps > 0.0:
+                    rands = np.random.random(n).tolist()
+                    rand_acts = np.random.randint(8, size=n).tolist()
+                else:
+                    rands = None
+                    rand_acts = None
+                for i in range(n):
+                    base = (x * w + y) * 8
+                    if rands is not None and rands[i] < eps:
+                        a = rand_acts[i]
+                    else:
+                        best_a = 0
+                        best_v = q_flat[base]
+                        v = q_flat[base + 1]
+                        if v > best_v:
+                            best_v = v
+                            best_a = 1
+                        v = q_flat[base + 2]
+                        if v > best_v:
+                            best_v = v
+                            best_a = 2
+                        v = q_flat[base + 3]
+                        if v > best_v:
+                            best_v = v
+                            best_a = 3
+                        v = q_flat[base + 4]
+                        if v > best_v:
+                            best_v = v
+                            best_a = 4
+                        v = q_flat[base + 5]
+                        if v > best_v:
+                            best_v = v
+                            best_a = 5
+                        v = q_flat[base + 6]
+                        if v > best_v:
+                            best_v = v
+                            best_a = 6
+                        v = q_flat[base + 7]
+                        if v > best_v:
+                            best_v = v
+                            best_a = 7
+                        a = best_a
+
+                    nx = x + dxs[a]
+                    ny = y + dys[a]
+                    if 0 <= nx < h and 0 <= ny < w:
+                        r = env_flat[nx * w + ny]
+                        if r == -20.0:
+                            nx, ny = x, y
+                    else:
+                        r = -20.0
+                        nx, ny = x, y
+
+                    if r == 1000.0:
+                        # Terminaler Zielzustand: kein diskontierter Folgezustand
+                        q_flat[base + a] = 1000.0
+                        x, y = start_x, start_y
+                    else:
+                        nbase = (nx * w + ny) * 8
+                        mv = q_flat[nbase]
+                        v = q_flat[nbase + 1]
+                        if v > mv:
+                            mv = v
+                        v = q_flat[nbase + 2]
+                        if v > mv:
+                            mv = v
+                        v = q_flat[nbase + 3]
+                        if v > mv:
+                            mv = v
+                        v = q_flat[nbase + 4]
+                        if v > mv:
+                            mv = v
+                        v = q_flat[nbase + 5]
+                        if v > mv:
+                            mv = v
+                        v = q_flat[nbase + 6]
+                        if v > mv:
+                            mv = v
+                        v = q_flat[nbase + 7]
+                        if v > mv:
+                            mv = v
+                        if a >= 4 and r < 0.0:
+                            # Diagonale Bewegungskosten mit dem Distanzmultiplikator gewichten
+                            q_flat[base + a] = dist_mult * r + gamma * mv
+                        else:
+                            # Gerade Richtung ohne Distanzmultiplikator
+                            q_flat[base + a] = r + gamma * mv
+                        x, y = nx, ny
+
+            env.runnerX, env.runnerY = x, y
+            hatQ[:] = np.asarray(q_flat, dtype=hatQ.dtype).reshape(h, w, 8)
+            return
+
         choose_action = self.chooseAction
         move = env.move
         sensors = env.sensors
         set_runner = env.setRunner
 
-        # Anzahl Trainingszyklen durchlaufen
-        for _ in range(trainCycles):
-            # bekomme x und y von der Umgebung
+        # Generischer Fallback für Subklassen/Mocks
+        for _ in range(cycles):
             x, y = sensors()
-            # wähle Aktion a nach Vorwissen oder zufällig
             a = choose_action(x, y)
-            # bekomme Belohnung von der ausgeführten Aktion
             r = move(a, x, y)
-
-            # bekomme neuen Zustand
             xN, yN = sensors()
-            # berechne anhand r und neuem Zustand Q-Wert für diese Aktion
             if r == 1000:
-                # Terminaler Zielzustand: kein diskontierter Folgezustand
                 hatQ[x, y, a] = r
                 set_runner()
             else:
                 max_next_q = float(hatQ[xN, yN].max())
                 if a >= 4 and r < 0:
-                    # Diagonale Bewegungskosten mit dem Distanzmultiplikator gewichten
-                    hatQ[x, y, a] = dist_mult * r + var_gamma * max_next_q
+                    hatQ[x, y, a] = dist_mult * r + gamma * max_next_q
                 else:
-                    # Gerade Richtung ohne Distanzmultiplikator
-                    hatQ[x, y, a] = r + var_gamma * max_next_q
+                    hatQ[x, y, a] = r + gamma * max_next_q
     
     # Funktion um zu sehen, wie gut der Agent trainiert wurde
     def show(self, control_number, temp_dir, output_dir, background_path=None, israndom="yes", max_steps=40000, dpi=300):
-        if isinstance(max_steps, bool) or max_steps <= 0:
-            raise ValueError(f"max_steps muss grösser als 0 sein (erhalten: {max_steps}).")
-        if isinstance(dpi, bool) or dpi <= 0:
-            raise ValueError(f"dpi muss grösser als 0 sein (erhalten: {dpi}).")
+        if isinstance(max_steps, bool) or not isinstance(max_steps, (int, np.integer)) or int(max_steps) <= 0:
+            raise ValueError(f"max_steps muss eine Ganzzahl grösser als 0 sein (erhalten: {max_steps!r}).")
+        if isinstance(dpi, bool) or not isinstance(dpi, (int, float, np.number)) or not math.isfinite(float(dpi)) or float(dpi) <= 0:
+            raise ValueError(f"dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi!r}).")
+        max_steps = int(max_steps)
+        dpi = float(dpi)
         safe_name = _sanitize_control_name(control_number)
         image_stem = safe_name if safe_name.startswith("control_") else f"control_{safe_name}"
 
@@ -271,8 +377,8 @@ class Agent:
 
 # initialisieren des Programmes
 def train_agent(input_matrix, var_epsilon, var_gamma, trainCycles, temp_dir, output_dir, main_png, control_number, distance_multiplier, plot_dpi=300):
-    if isinstance(plot_dpi, bool) or plot_dpi <= 0:
-        raise ValueError(f"plot_dpi muss grösser als 0 sein (erhalten: {plot_dpi}).")
+    if isinstance(plot_dpi, bool) or not isinstance(plot_dpi, (int, float, np.number)) or not math.isfinite(float(plot_dpi)) or float(plot_dpi) <= 0:
+        raise ValueError(f"plot_dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {plot_dpi!r}).")
     safe_name = _sanitize_control_name(control_number)
     # erstellen der Umgebung
     myenv = Environment(input_matrix)

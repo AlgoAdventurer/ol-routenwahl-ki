@@ -11,10 +11,12 @@ import code.agenttrainer as trainer
 import code.showresults as results
 
 # importieren der benötigten Bibliotheken
+import argparse
 import math
 import sys
 from pathlib import Path
 from multiprocessing import cpu_count
+import numpy as np
 
 # definieren der Variablen
 dpi = 60  # DPI für die PNG-Konvertierung
@@ -165,30 +167,110 @@ def run_pipeline(
     }
 
 
-if __name__ == "__main__":
-    # Auswahl der Datei und der Ordner
-    print("Wähle das Input SVG aus...")
-    input_svg = chfile.choose_file()
+def parse_controls_arg(raw: str) -> list[tuple[int, int]]:
+    """Parst Kontrollpunkt-Koordinaten im Format 'zeile,spalte;zeile,spalte;...'."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("controls darf nicht leer sein (Format: 'z1,s1;z2,s2').")
+    coords: list[tuple[int, int]] = []
+    for part in raw.split(";"):
+        token = part.strip()
+        if not token:
+            continue
+        pieces = [p.strip() for p in token.split(",")]
+        if len(pieces) != 2:
+            raise ValueError(f"Ungültiges Koordinatenpaar {token!r} (erwartet 'zeile,spalte').")
+        try:
+            row, col = int(pieces[0]), int(pieces[1])
+        except ValueError as exc:
+            raise ValueError(f"Koordinaten müssen ganze Zahlen sein: {token!r}") from exc
+        if row < 0 or col < 0:
+            raise ValueError(f"Koordinaten müssen >= 0 sein: {(row, col)}")
+        coords.append((row, col))
+    if len(coords) < 2:
+        raise ValueError("Mindestens zwei Kontrollpunkte (Start und Ziel) erforderlich.")
+    return coords
 
-    temp_dir = None
-    if not create_temp_dir:
-        print("Wähle das Zwischenverzeichnis für die temporären Dateien aus...")
-        temp_dir = chfile.choose_folder()
 
-    print("Wähle den Ordner aus, in dem die Dateien am Ende gespeichert werden...")
-    output_dir = chfile.choose_folder()
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="OL-Routenwahl-KI: Verarbeitet eine SVG-OL-Karte und trainiert RL-Routen."
+    )
+    parser.add_argument("--input", dest="input_svg", help="Pfad zur Eingabe-SVG-Karte")
+    parser.add_argument("--output", dest="output_dir", help="Ausgabeordner für Plots und Ergebnisse")
+    parser.add_argument("--temp", dest="temp_dir", help="Optionaler Ordner für temporäre Dateien")
+    parser.add_argument(
+        "--controls",
+        help="Optionale Kontrollpunkte (Matrix-Koordinaten 'zeile,spalte;zeile,spalte;...') für Headless-Betrieb",
+    )
+    parser.add_argument("--dpi", type=float, default=dpi, help=f"Basis-DPI für PNG-Export (Standard: {dpi})")
+    parser.add_argument("--scale-factor", type=float, default=scale_factor, help=f"Anzeige-Skalierung (Standard: {scale_factor})")
+    parser.add_argument("--epsilon", type=float, default=var_epsilon, help=f"Explorationsrate (Standard: {var_epsilon})")
+    parser.add_argument("--gamma", type=float, default=var_gamma, help=f"Diskontfaktor (Standard: {var_gamma})")
+    parser.add_argument("--train-cycles", type=int, default=trainCycles, help=f"Basistrainingszyklen (Standard: {trainCycles})")
+    parser.add_argument("--gradient", type=float, default=gradient, help=f"Gradientenstärke (Standard: {gradient})")
+    parser.add_argument("--gradient-start", type=float, default=gradientStart, help=f"Gradienten-Startwert (Standard: {gradientStart})")
+    parser.add_argument("--distance-multiplier", type=float, default=distance_multiplier, help=f"Diagonal-Faktor (Standard: {distance_multiplier})")
+    parser.add_argument("--processes", type=int, default=num_processes, help="Anzahl paralleler Prozesse")
+    parser.add_argument("--plot-dpi", type=float, default=300, help="DPI für Ergebnis-Plots (Standard: 300)")
+    parser.add_argument("--seed", type=int, default=None, help="Optionaler Zufalls-Seed für reproduzierbares Training")
+    parser.add_argument("--no-gui", action="store_true", help="Kein interaktives Matplotlib-Fenster am Ende öffnen")
+    return parser
 
-    # Überprüfen, ob die Eingabedatei und der Ausgabepfad gültig sind
-    if input_svg is None or output_dir is None:
-        print("Ungültige Eingabedatei oder Ausgabepfad.")
-        sys.exit(1)
 
-    if not create_temp_dir and temp_dir is None:
+def cli(argv=None) -> int:
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+
+    input_svg = args.input_svg
+    output_dir = args.output_dir
+    temp_dir = args.temp_dir
+
+    # Interaktiver Fallback per Tkinter nur, wenn weder --input noch --output noch --no-gui gesetzt sind
+    if input_svg is None and output_dir is None and not args.no_gui and args.controls is None:
+        print("Wähle das Input SVG aus...")
+        input_svg = chfile.choose_file()
+
+        if not create_temp_dir and temp_dir is None:
+            print("Wähle das Zwischenverzeichnis für die temporären Dateien aus...")
+            temp_dir = chfile.choose_folder()
+
+        print("Wähle den Ordner aus, in dem die Dateien am Ende gespeichert werden...")
+        output_dir = chfile.choose_folder()
+
+    if not input_svg or not output_dir:
+        print("Ungültige Eingabedatei oder Ausgabepfad (im CLI-Modus --input und --output angeben).")
+        return 1
+
+    if not create_temp_dir and temp_dir is None and args.input_svg is None:
         print("Ungültiges temporäres Verzeichnis.")
-        sys.exit(1)
+        return 1
 
     try:
-        run_pipeline(input_svg, output_dir, temp_dir=temp_dir)
+        parsed_controls = parse_controls_arg(args.controls) if args.controls is not None else None
+        if args.seed is not None:
+            np.random.seed(args.seed)
+        res = run_pipeline(
+            input_svg,
+            output_dir,
+            temp_dir=temp_dir,
+            dpi=args.dpi,
+            scale_factor=args.scale_factor,
+            var_epsilon=args.epsilon,
+            var_gamma=args.gamma,
+            trainCycles=args.train_cycles,
+            gradient=args.gradient,
+            gradientStart=args.gradient_start,
+            num_processes=args.processes,
+            distance_multiplier=args.distance_multiplier,
+            control_coords=parsed_controls,
+            show_results_gui=not args.no_gui,
+            plot_dpi=args.plot_dpi,
+        )
+        return 0 if res.get("status") == "ok" else 1
     except Exception as exc:
         print(f"Abbruch: {exc}")
-        sys.exit(1)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(cli())
