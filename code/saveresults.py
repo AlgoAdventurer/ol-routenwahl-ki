@@ -1,4 +1,5 @@
 # importieren der benötigten Bibliotheken
+import math
 import numpy as np
 import matplotlib.pyplot as plt
 from PIL import Image
@@ -6,8 +7,8 @@ from pathlib import Path
 
 
 def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, main_matrix=None, dpi=300):
-    if dpi <= 0:
-        raise ValueError(f"dpi muss grösser als 0 sein (erhalten: {dpi}).")
+    if isinstance(dpi, bool) or not isinstance(dpi, (int, float)) or not math.isfinite(dpi) or dpi <= 0:
+        raise ValueError(f"dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi}).")
     if main_matrix is not None and getattr(main_matrix, "ndim", None) != 2:
         raise ValueError("main_matrix muss eine 2D-Matrix sein.")
     # Ausgabepfad vor dem Laden/Plotten gegen Traversal absichern (Fail-fast, kein Figure-Leak)

@@ -1,4 +1,5 @@
 # importieren der benötigten Bibliotheken
+import math
 import numpy as np
 import matplotlib.pyplot as plt
 from PIL import Image
@@ -6,10 +7,10 @@ from pathlib import Path
 
 
 def show_all_results(temp_dir, output_dir, main_png, controls_count, main_matrix, scale_factor, show=True, dpi=300):
-    if scale_factor <= 0:
-        raise ValueError(f"scale_factor muss grösser als 0 sein (erhalten: {scale_factor}).")
-    if dpi <= 0:
-        raise ValueError(f"dpi muss grösser als 0 sein (erhalten: {dpi}).")
+    if isinstance(scale_factor, bool) or not isinstance(scale_factor, (int, float)) or not math.isfinite(scale_factor) or scale_factor <= 0:
+        raise ValueError(f"scale_factor muss eine endliche Zahl grösser als 0 sein (erhalten: {scale_factor}).")
+    if isinstance(dpi, bool) or not isinstance(dpi, (int, float)) or not math.isfinite(dpi) or dpi <= 0:
+        raise ValueError(f"dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi}).")
     if main_matrix is not None and getattr(main_matrix, "ndim", None) != 2:
         raise ValueError("main_matrix muss eine 2D-Matrix sein.")
 

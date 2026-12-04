@@ -11,6 +11,7 @@ import code.agenttrainer as trainer
 import code.showresults as results
 
 # importieren der benötigten Bibliotheken
+import math
 import sys
 from pathlib import Path
 from multiprocessing import cpu_count
@@ -48,10 +49,14 @@ def run_pipeline(
     plot_dpi=300,
 ):
     """Führt die komplette Routenwahl-Pipeline aus (auch headless/testbar)."""
-    if dpi <= 0:
-        raise ValueError(f"dpi muss grösser als 0 sein (erhalten: {dpi}).")
-    if scale_factor <= 0:
-        raise ValueError(f"scale_factor muss grösser als 0 sein (erhalten: {scale_factor}).")
+    if isinstance(dpi, bool) or not isinstance(dpi, (int, float)) or not math.isfinite(dpi) or dpi <= 0:
+        raise ValueError(f"dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi}).")
+    if isinstance(scale_factor, bool) or not isinstance(scale_factor, (int, float)) or not math.isfinite(scale_factor) or scale_factor <= 0:
+        raise ValueError(f"scale_factor muss eine endliche Zahl grösser als 0 sein (erhalten: {scale_factor}).")
+    if isinstance(trainCycles, bool) or not isinstance(trainCycles, (int, float)) or not math.isfinite(trainCycles) or trainCycles <= 0:
+        raise ValueError(f"trainCycles muss eine endliche Zahl grösser als 0 sein (erhalten: {trainCycles}).")
+    if isinstance(plot_dpi, bool) or not isinstance(plot_dpi, (int, float)) or not math.isfinite(plot_dpi) or plot_dpi <= 0:
+        raise ValueError(f"plot_dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {plot_dpi}).")
 
     current_dir = Path(project_dir).resolve() if project_dir is not None else Path(__file__).parent.resolve()
     input_svg_path = Path(input_svg)

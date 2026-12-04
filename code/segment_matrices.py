@@ -6,16 +6,25 @@ import numpy as np
 
 
 def generate_segment_matrices(main_matrix, control_coords, gradient=0.01, gradientStart=0.8):
+    if isinstance(gradient, bool) or not isinstance(gradient, (int, float)) or not math.isfinite(gradient):
+        raise ValueError(f"gradient muss eine endliche Zahl sein (erhalten: {gradient!r}).")
+    if isinstance(gradientStart, bool) or not isinstance(gradientStart, (int, float)) or not math.isfinite(gradientStart):
+        raise ValueError(f"gradientStart muss eine endliche Zahl sein (erhalten: {gradientStart!r}).")
+
     # Variable für alle Matrizen
     matrices = []
 
     base_matrix = np.asarray(main_matrix, dtype=float)
     if base_matrix.ndim != 2 or base_matrix.size == 0:
         raise ValueError("Basismatrix muss eine nicht-leere 2D-Matrix sein.")
+    if not np.isfinite(base_matrix).all():
+        raise ValueError("Basismatrix darf keine NaN- oder Inf-Werte enthalten.")
     height, width = base_matrix.shape
 
     normalized_coords = []
     for idx, coord in enumerate(control_coords):
+        if len(coord) < 2 or isinstance(coord[0], bool) or isinstance(coord[1], bool):
+            raise ValueError(f"Ungültige Koordinate #{idx}: {coord!r}")
         row, col = int(coord[0]), int(coord[1])
         if not (0 <= row < height and 0 <= col < width):
             raise ValueError(
