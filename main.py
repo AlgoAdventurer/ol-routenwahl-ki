@@ -66,6 +66,12 @@ def run_pipeline(
         raise ValueError(f"var_gamma muss zwischen 0 und 1 liegen (erhalten: {var_gamma}).")
     if isinstance(distance_multiplier, bool) or not isinstance(distance_multiplier, (int, float)) or not math.isfinite(distance_multiplier) or distance_multiplier <= 0:
         raise ValueError(f"distance_multiplier muss eine endliche Zahl grösser als 0 sein (erhalten: {distance_multiplier}).")
+    if isinstance(gradient, bool) or not isinstance(gradient, (int, float)) or not math.isfinite(gradient):
+        raise ValueError(f"gradient muss eine endliche Zahl sein (erhalten: {gradient!r}).")
+    if isinstance(gradientStart, bool) or not isinstance(gradientStart, (int, float)) or not math.isfinite(gradientStart):
+        raise ValueError(f"gradientStart muss eine endliche Zahl sein (erhalten: {gradientStart!r}).")
+    if num_processes is not None and (isinstance(num_processes, bool) or not isinstance(num_processes, int) or num_processes <= 0):
+        raise ValueError(f"num_processes muss eine Ganzzahl grösser als 0 sein (erhalten: {num_processes!r}).")
     if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not (0 <= seed < 2**32)):
         raise ValueError(f"seed muss eine Ganzzahl zwischen 0 und {2**32 - 1} sein (erhalten: {seed!r}).")
 

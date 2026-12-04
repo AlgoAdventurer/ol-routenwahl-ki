@@ -7,6 +7,9 @@ from pathlib import Path
 
 
 def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, main_matrix=None, dpi=300):
+    if isinstance(controls_count, bool) or not isinstance(controls_count, (int, np.integer)) or int(controls_count) < 0:
+        raise ValueError(f"controls_count muss eine Ganzzahl >= 0 sein (erhalten: {controls_count!r}).")
+    controls_count = int(controls_count)
     if isinstance(dpi, bool) or not isinstance(dpi, (int, float)) or not math.isfinite(dpi) or dpi <= 0:
         raise ValueError(f"dpi muss eine endliche Zahl grösser als 0 sein (erhalten: {dpi}).")
     if main_matrix is not None and getattr(main_matrix, "ndim", None) != 2:
@@ -41,17 +44,18 @@ def show_all_results(temp_dir, output_dir, main_png, controls_count, img_name, m
             print(f"Pfaddatei {path_file.name} konnte nicht geladen werden: {e}")
             continue
         if path is not None and path.ndim == 2 and path.shape[0] > 0 and path.shape[1] >= 2:
-            main_path.append(path)
+            try:
+                xy = np.asarray(path[:, :2], dtype=float)
+            except (TypeError, ValueError):
+                continue
+            if np.all(np.isfinite(xy)):
+                main_path.append(xy)
 
-    # Aus allen Pfaden einen einzigen Gesamtpfad bilden
+    # Aus allen Pfaden einen einzigen Gesamtpfad bilden (echte Übergangs-Duplikate vermeiden)
     single_path = []
-    for i, p in enumerate(main_path):
-        # nur x,y verwenden (erste beiden Spalten)
-        xy = p[:, :2]
-        # Duplikate an den Übergängen vermeiden
-        if i < len(main_path) - 1 and len(xy) > 0:
+    for i, xy in enumerate(main_path):
+        if i < len(main_path) - 1 and len(xy) > 0 and tuple(xy[-1]) == tuple(main_path[i + 1][0]):
             xy = xy[:-1]
-        # zu Liste hinzufügen
         single_path.extend(map(tuple, xy))
 
     # Hintergrundbild laden und anpassen

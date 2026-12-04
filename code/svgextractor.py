@@ -12,6 +12,11 @@ RESERVED_WIN_NAMES = {
 }
 
 
+NON_RENDERABLE_CONTAINERS = {
+    "defs", "clippath", "mask", "pattern", "symbol", "metadata", "style",
+}
+
+
 def is_meaningful_id(id_str):
     id_str = str(id_str).strip().lower()
     if not id_str or id_str.startswith(("path", "g", "id")) or id_str.isnumeric():
@@ -19,10 +24,21 @@ def is_meaningful_id(id_str):
     return True
 
 
+def _is_inside_non_renderable(el) -> bool:
+    parent = el.parent
+    while parent is not None:
+        name = getattr(parent, "name", None)
+        if isinstance(name, str) and name.split(":")[-1].lower() in NON_RENDERABLE_CONTAINERS:
+            return True
+        parent = parent.parent
+    return False
+
+
 def _sanitize_filename(el_id: str) -> str:
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", el_id.replace(" ", "_"))
     cleaned = cleaned.replace("..", "_").strip(" .")
-    if not cleaned or cleaned.upper() in RESERVED_WIN_NAMES:
+    stem = cleaned.split(".", 1)[0].upper() if cleaned else ""
+    if not cleaned or stem in RESERVED_WIN_NAMES:
         cleaned = f"svg_{cleaned or 'item'}"
     return cleaned
 
@@ -42,9 +58,15 @@ def extract_svg_objects(svg_path, temp_dir):
         raise ValueError(f"Kein <svg>-Root-Element in '{svg_path}' gefunden.")
     svg_attrs = {k: (list(v) if isinstance(v, list) else v) for k, v in svg_tag.attrs.items()}
 
-    # Alle Elemente mit sinnvoller ID sammeln
+    # Alle renderbaren Elemente mit sinnvoller ID sammeln (Root-<svg> und <defs>-Inhalte auslassen)
     elements = soup.find_all(attrs={"id": True})
-    filtered_elements = {el["id"]: el for el in elements if is_meaningful_id(el["id"])}
+    filtered_elements = {
+        el["id"]: el
+        for el in elements
+        if el is not svg_tag
+        and not _is_inside_non_renderable(el)
+        and is_meaningful_id(el["id"])
+    }
 
     # Zielverzeichnis erstellen
     output_dir = (Path(temp_dir) / "output_svgs").resolve()

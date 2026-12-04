@@ -44,7 +44,7 @@ def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0)
             continue
         int_part, dec_part = m.groups()
         number = float(f"{int_part}.{dec_part}") if dec_part else float(int_part)
-        value = -number
+        value = 0.0 if number == 0 else -number
         files_and_values.append((value, png))
 
     if not files_and_values:
@@ -58,6 +58,8 @@ def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0)
     # 3) Bildgroesse bestimmen
     with Image.open(sorted_pngs[0]) as sample:
         width, height = sample.size
+    if width <= 0 or height <= 0:
+        raise ValueError(f"Ungültige Bildgrösse {(width, height)} in {sorted_pngs[0].name}")
 
     matrix = np.full((height, width), background, dtype=float)
 

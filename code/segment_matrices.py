@@ -23,7 +23,14 @@ def generate_segment_matrices(main_matrix, control_coords, gradient=0.01, gradie
 
     normalized_coords = []
     for idx, coord in enumerate(control_coords):
-        if len(coord) < 2 or isinstance(coord[0], bool) or isinstance(coord[1], bool):
+        if isinstance(coord, (str, bytes)) or not hasattr(coord, "__len__") or len(coord) < 2:
+            raise ValueError(f"Ungültige Koordinate #{idx}: {coord!r}")
+        if (
+            isinstance(coord[0], bool)
+            or isinstance(coord[1], bool)
+            or not isinstance(coord[0], (int, np.integer))
+            or not isinstance(coord[1], (int, np.integer))
+        ):
             raise ValueError(f"Ungültige Koordinate #{idx}: {coord!r}")
         row, col = int(coord[0]), int(coord[1])
         if not (0 <= row < height and 0 <= col < width):
