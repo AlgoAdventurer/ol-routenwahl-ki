@@ -33,7 +33,20 @@ def _parse_inline_style(style: str) -> dict[str, str]:
 SHAPE_TAGS = {
     'path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line', 'text', 'tspan'
 }
-NON_RENDERABLE_CONTAINERS = {'defs', 'clippath', 'mask', 'pattern', 'symbol', 'metadata'}
+NON_RENDERABLE_CONTAINERS = {'defs', 'clippath', 'mask', 'pattern', 'symbol', 'metadata', 'style'}
+
+
+def _is_zero_opacity(val: str) -> bool:
+    cleaned = val.strip().lower()
+    if not cleaned:
+        return False
+    if cleaned.endswith('%'):
+        cleaned = cleaned[:-1].strip()
+    try:
+        num = float(cleaned)
+    except ValueError:
+        return False
+    return math.isfinite(num) and num <= 0.0
 
 
 def _format_inline_style(style_map: dict[str, str]) -> str:
@@ -57,13 +70,18 @@ def propagate_group_styles(root: ET.Element) -> None:
     Gruppen und eigene Kind-Attribute stets Vorrang vor äusseren Gruppen behalten.
     """
     non_renderable = _collect_non_renderable(root)
-    managed_style_keys = {'fill', 'stroke', 'opacity', 'display', 'visibility'}
+    managed_style_keys = {
+        'fill', 'stroke', 'opacity', 'fill-opacity', 'stroke-opacity', 'display', 'visibility',
+    }
     for g in list(root.findall('.//{*}g')):
         if id(g) in non_renderable:
             continue
         grp_style = _parse_inline_style(g.get('style', ''))
         grp_fill = grp_style.get('fill', g.get('fill', '').strip().lower())
         grp_stroke = grp_style.get('stroke', g.get('stroke', '').strip().lower())
+        grp_opacity = grp_style.get('opacity', g.get('opacity', '').strip().lower())
+        grp_fill_opacity = grp_style.get('fill-opacity', g.get('fill-opacity', '').strip().lower())
+        grp_stroke_opacity = grp_style.get('stroke-opacity', g.get('stroke-opacity', '').strip().lower())
         grp_display = grp_style.get('display', g.get('display', '').strip().lower())
         grp_visibility = grp_style.get('visibility', g.get('visibility', '').strip().lower())
         extra_grp_style = {k: v for k, v in grp_style.items() if k not in managed_style_keys}
@@ -76,6 +94,8 @@ def propagate_group_styles(root: ET.Element) -> None:
             child_style = _parse_inline_style(child.get('style', ''))
             child_fill = child_style.get('fill', child.get('fill', '').strip().lower())
             child_stroke = child_style.get('stroke', child.get('stroke', '').strip().lower())
+            child_fill_opacity = child_style.get('fill-opacity', child.get('fill-opacity', '').strip().lower())
+            child_stroke_opacity = child_style.get('stroke-opacity', child.get('stroke-opacity', '').strip().lower())
             child_visibility = child_style.get('visibility', child.get('visibility', '').strip().lower())
 
             if extra_grp_style:
@@ -83,12 +103,18 @@ def propagate_group_styles(root: ET.Element) -> None:
                 merged_map.update(child_style)
                 child.set('style', _format_inline_style(merged_map))
 
-            # display="none" blendet laut SVG-Spezifikation den gesamten Teilbaum aus
+            # display="none" und opacity="0" blenden laut SVG-Spezifikation den gesamten Teilbaum aus
             if grp_display == 'none':
                 child.set('display', 'none')
                 if 'display' in child_style:
                     child_style = _parse_inline_style(child.get('style', ''))
                     child_style['display'] = 'none'
+                    child.set('style', _format_inline_style(child_style))
+            elif _is_zero_opacity(grp_opacity):
+                child.set('opacity', '0')
+                if 'opacity' in child_style:
+                    child_style = _parse_inline_style(child.get('style', ''))
+                    child_style['opacity'] = '0'
                     child.set('style', _format_inline_style(child_style))
             elif grp_visibility in ('hidden', 'collapse') and not child_visibility:
                 child.set('visibility', grp_visibility)
@@ -97,9 +123,13 @@ def propagate_group_styles(root: ET.Element) -> None:
                 child.set('fill', grp_fill)
             if grp_stroke and not child_stroke:
                 child.set('stroke', grp_stroke)
+            if grp_fill_opacity and not child_fill_opacity:
+                child.set('fill-opacity', grp_fill_opacity)
+            if grp_stroke_opacity and not child_stroke_opacity:
+                child.set('stroke-opacity', grp_stroke_opacity)
 
         # Gruppen-Attribute entfernen
-        for attr in ['fill', 'stroke', 'style', 'opacity', 'display', 'visibility']:
+        for attr in ['fill', 'stroke', 'style', 'opacity', 'fill-opacity', 'stroke-opacity', 'display', 'visibility']:
             g.attrib.pop(attr, None)
 
 def combine_svgs(temp_dir: str, current_dir: str) -> None:
@@ -189,20 +219,32 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
                     continue
                 orig_fill   = elem.get('fill', '').strip().lower()
                 orig_stroke = elem.get('stroke', '').strip().lower()
+                orig_opacity = elem.get('opacity', '').strip().lower()
+                orig_fill_opacity = elem.get('fill-opacity', '').strip().lower()
+                orig_stroke_opacity = elem.get('stroke-opacity', '').strip().lower()
                 orig_display = elem.get('display', '').strip().lower()
                 orig_visibility = elem.get('visibility', '').strip().lower()
                 style_map   = _parse_inline_style(elem.get('style', ''))
 
                 effective_fill   = style_map.get('fill', orig_fill)
                 effective_stroke = style_map.get('stroke', orig_stroke)
+                effective_opacity = style_map.get('opacity', orig_opacity)
+                effective_fill_opacity = style_map.get('fill-opacity', orig_fill_opacity)
+                effective_stroke_opacity = style_map.get('stroke-opacity', orig_stroke_opacity)
                 effective_display = style_map.get('display', orig_display)
                 effective_visibility = style_map.get('visibility', orig_visibility)
+
+                if _is_zero_opacity(effective_fill_opacity):
+                    effective_fill = 'none'
+                if _is_zero_opacity(effective_stroke_opacity):
+                    effective_stroke = 'none'
 
                 is_stroke = effective_stroke not in ('', 'none')
                 is_fill   = effective_fill not in ('', 'none')
                 explicitly_hidden = (
                     effective_display == 'none'
                     or effective_visibility in ('hidden', 'collapse')
+                    or _is_zero_opacity(effective_opacity)
                     or (effective_fill == 'none' and effective_stroke == 'none')
                 )
 
@@ -218,7 +260,7 @@ def combine_svgs(temp_dir: str, current_dir: str) -> None:
                         explicitly_hidden = False
 
                 # Entferne alle typischen Attribute
-                for a in ['fill', 'stroke', 'style', 'opacity', 'display', 'visibility']:
+                for a in ['fill', 'stroke', 'style', 'opacity', 'fill-opacity', 'stroke-opacity', 'display', 'visibility']:
                     elem.attrib.pop(a, None)
 
                 # Setze neu je nach Typ

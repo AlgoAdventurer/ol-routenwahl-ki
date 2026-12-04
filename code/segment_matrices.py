@@ -58,11 +58,13 @@ def generate_segment_matrices(main_matrix, control_coords, gradient=0.01, gradie
 
         finishY, finishX = finish_point
 
-        # Gradienten vektorisiert anwenden (ausser Unpassierbar und Start/Ziel)
+        # Gradienten vektorisiert und in-place anwenden (spart eine volle HxW-Float-Kopie pro Segment)
         modifiable = (copy_matrix != -99.0) & (copy_matrix != 1000.0) & (copy_matrix != -20.0)
-        distance_to_finish = np.hypot(xs - finishX, ys - finishY)
-        gradient_multiply = gradientStart + distance_to_finish * gradient
-        copy_matrix[modifiable] *= gradient_multiply[modifiable]
+        grad = np.hypot(xs - finishX, ys - finishY)
+        grad *= gradient
+        grad += gradientStart
+        copy_matrix[modifiable] *= grad[modifiable]
+        del grad, modifiable
 
         matrices.append(copy_matrix)
 
@@ -70,12 +72,29 @@ def generate_segment_matrices(main_matrix, control_coords, gradient=0.01, gradie
 
 # Berechnen der Distanzen zwischen den Kontrollpunkten
 def calculate_distances(control_coords):
+    normalized = []
+    for idx, coord in enumerate(control_coords):
+        if isinstance(coord, (str, bytes)) or not hasattr(coord, "__len__") or len(coord) < 2:
+            raise ValueError(f"Ungültige Koordinate #{idx}: {coord!r}")
+        c0, c1 = coord[0], coord[1]
+        if (
+            isinstance(c0, bool)
+            or isinstance(c1, bool)
+            or not isinstance(c0, (int, float, np.number))
+            or not isinstance(c1, (int, float, np.number))
+        ):
+            raise ValueError(f"Ungültige Koordinate #{idx}: {coord!r}")
+        f0, f1 = float(c0), float(c1)
+        if not (math.isfinite(f0) and math.isfinite(f1)):
+            raise ValueError(f"Koordinate #{idx} muss endlich sein: {coord!r}")
+        normalized.append((f0, f1))
+
     # Liste für die Distanzen initialisieren
     distances = []
     # Distanzen zwischen aufeinanderfolgenden Kontrollpunkten berechnen
-    for i in range(len(control_coords) - 1):
-        start = control_coords[i]
-        finish = control_coords[i + 1]
+    for i in range(len(normalized) - 1):
+        start = normalized[i]
+        finish = normalized[i + 1]
         # Distanz berechnen
         distance = math.hypot(finish[0] - start[0], finish[1] - start[1])
         # Distanz zur Liste hinzufügen

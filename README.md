@@ -32,7 +32,7 @@ python -m venv .venv
 .venv\\Scripts\\pip install -r requirements.txt
 ```
 
-Hinweis: `tkinter` wird für Dateidialoge genutzt und ist bei der Standard-Python-Installation für Windows i. d. R. enthalten.
+Hinweis: `tkinter` wird nur für die interaktiven Dateidialoge genutzt (Lazy-Import) und ist bei der Standard-Python-Installation für Windows i. d. R. enthalten; der Headless-CLI-Modus (`--input`/`--output`/`--controls`/`--no-gui`) funktioniert komplett ohne `tkinter`.
 
 Nutzung:
 ```bash

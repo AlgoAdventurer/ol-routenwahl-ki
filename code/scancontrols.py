@@ -19,19 +19,66 @@ def _parse_safe_svg(svg_path: str) -> ET.Element:
     return ET.fromstring(content)
 
 
-def _has_active_stroke(elem: ET.Element) -> bool:
-    stroke_attr = elem.get("stroke", "").strip().lower()
-    if stroke_attr and stroke_attr != "none":
-        return True
-    style = elem.get("style", "")
+NON_RENDERABLE_CONTAINERS = {"defs", "clippath", "mask", "pattern", "symbol", "metadata", "style"}
+
+
+def _parse_style_map(style: str) -> dict[str, str]:
+    parsed: dict[str, str] = {}
     for decl in style.split(";"):
         if ":" not in decl:
             continue
         k, v = decl.split(":", 1)
-        if k.strip().lower() == "stroke":
-            val = v.strip().lower()
-            return bool(val and val != "none")
-    return False
+        key = k.strip().lower()
+        if key:
+            parsed[key] = v.strip().lower()
+    return parsed
+
+
+def _is_zero_opacity(val: str) -> bool:
+    cleaned = val.strip().lower()
+    if not cleaned:
+        return False
+    if cleaned.endswith("%"):
+        cleaned = cleaned[:-1].strip()
+    try:
+        num = float(cleaned)
+    except ValueError:
+        return False
+    return math.isfinite(num) and num <= 0.0
+
+
+def _collect_hidden_or_non_renderable(root: ET.Element) -> set[int]:
+    skipped: set[int] = set()
+
+    def walk(elem: ET.Element, subtree_hidden: bool, inherited_visibility: str) -> None:
+        tag = elem.tag.split("}")[-1].lower()
+        style = _parse_style_map(elem.get("style", ""))
+        display = style.get("display", elem.get("display", "").strip().lower())
+        opacity = style.get("opacity", elem.get("opacity", "").strip().lower())
+        vis_own = style.get("visibility", elem.get("visibility", "").strip().lower())
+        vis = vis_own or inherited_visibility
+
+        permanently_hidden = (
+            subtree_hidden
+            or tag in NON_RENDERABLE_CONTAINERS
+            or display == "none"
+            or _is_zero_opacity(opacity)
+        )
+        if permanently_hidden or vis in ("hidden", "collapse"):
+            skipped.add(id(elem))
+        for child in elem:
+            walk(child, permanently_hidden, vis)
+
+    walk(root, False, "")
+    return skipped
+
+
+def _has_active_stroke(elem: ET.Element) -> bool:
+    style = _parse_style_map(elem.get("style", ""))
+    if "stroke" in style:
+        return bool(style["stroke"] and style["stroke"] != "none")
+    stroke_attr = elem.get("stroke", "").strip().lower()
+    return bool(stroke_attr and stroke_attr != "none")
 
 
 _NUM_RE = re.compile(r"[-+]?(?:\d+\.\d+|\d+|\.\d+)(?:[eE][-+]?\d+)?")
@@ -125,9 +172,12 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
             if not path or not os.path.isfile(path):
                 continue
             root = _parse_safe_svg(path)
+            hidden_nodes = _collect_hidden_or_non_renderable(root)
             ns = root.tag[1:root.tag.find("}")] if root.tag.startswith("{") else ""
             text_tag = f"{{{ns}}}text" if ns else "text"
             for te in root.findall(f".//{text_tag}"):
+                if id(te) in hidden_nodes:
+                    continue
                 txt = "".join(te.itertext()).strip()
                 try:
                     lbl = int(txt)
@@ -139,7 +189,7 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
             break
 
     def bbox_center(d_attr: str):
-        nums = [float(n) for n in re.findall(r"[-+]?\d*\.\d+|[-+]?\d+", d_attr)]
+        nums = [float(n) for n in _NUM_RE.findall(d_attr)]
         xs, ys = nums[0::2], nums[1::2]
         if not xs or not ys:
             return (0.0, 0.0)
@@ -200,29 +250,39 @@ def copy_svgs(temp_dir: str, current_dir: str) -> None:
             if not (src and os.path.isfile(src)):
                 continue
             root = _parse_safe_svg(src)
+            hidden_nodes = _collect_hidden_or_non_renderable(root)
             ns = root.tag[1:root.tag.find("}")] if root.tag.startswith("{") else ""
             g_tag = f"{{{ns}}}g" if ns else "g"
             path_tag = f"{{{ns}}}path" if ns else "path"
             defs = [copy.deepcopy(e) for e in root if e.tag.endswith("defs")]
-            top = root.find(g_tag)
+            top = next((c for c in root.findall(g_tag) if id(c) not in hidden_nodes), None)
             if top is None:
                 continue
-            stroke = next((c for c in top.findall(g_tag) if _has_active_stroke(c)), None)
+            stroke = next(
+                (c for c in top.findall(g_tag) if id(c) not in hidden_nodes and _has_active_stroke(c)),
+                None,
+            )
             if stroke is None:
                 stroke = next(
-                    (c for c in top.findall(f".//{g_tag}") if _has_active_stroke(c) and len(list(c)) > 0),
+                    (
+                        c for c in top.findall(f".//{g_tag}")
+                        if id(c) not in hidden_nodes and _has_active_stroke(c) and len(list(c)) > 0
+                    ),
                     None,
                 )
             if stroke is None and _has_active_stroke(top):
                 stroke = top
             if stroke is None:
                 continue
-            objs = stroke.findall(g_tag)
+            objs = [c for c in stroke.findall(g_tag) if id(c) not in hidden_nodes]
             if not objs:
                 circle_tag = f"{{{ns}}}circle" if ns else "circle"
                 ellipse_tag = f"{{{ns}}}ellipse" if ns else "ellipse"
                 rect_tag = f"{{{ns}}}rect" if ns else "rect"
-                objs = [c for c in list(stroke) if c.tag in (path_tag, circle_tag, ellipse_tag, rect_tag)]
+                objs = [
+                    c for c in list(stroke)
+                    if id(c) not in hidden_nodes and c.tag in (path_tag, circle_tag, ellipse_tag, rect_tag)
+                ]
             if not objs:
                 continue
             # Zentren berechnen

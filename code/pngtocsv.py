@@ -10,19 +10,23 @@ from PIL import Image
 FILENAME_RE = re.compile(r"^(-?\d+)(?:_(\d+))?\.png$")
 
 
-def _image_to_grayscale(img: Image.Image, size: tuple[int, int]) -> np.ndarray:
+def _image_to_grayscale(
+    img: Image.Image,
+    size: tuple[int, int],
+    white_bg: Image.Image | None = None,
+) -> np.ndarray:
     """Konvertiert ein PNG in Graustufen; transparente Pixel werden auf Weiss gerendert."""
     bands = img.getbands()
     has_alpha = "A" in bands or "a" in bands or (img.mode == "P" and "transparency" in img.info)
     if has_alpha:
         rgba = img.convert("RGBA")
-        white_bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        gray = Image.alpha_composite(white_bg, rgba).convert("L")
+        bg = white_bg if (white_bg is not None and white_bg.size == rgba.size) else Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        gray = Image.alpha_composite(bg, rgba).convert("L")
     else:
         gray = img.convert("L")
     if gray.size != size:
         gray = gray.resize(size, Image.NEAREST)
-    return np.array(gray)
+    return np.asarray(gray)
 
 def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0) -> np.ndarray | None:
     if isinstance(background, bool) or not math.isfinite(float(background)):
@@ -62,20 +66,26 @@ def combine_pngs_to_csv(png_dir: Path, csv_path: Path, background: float = -1.0)
         raise ValueError(f"Ungültige Bildgrösse {(width, height)} in {sorted_pngs[0].name}")
 
     matrix = np.full((height, width), background, dtype=float)
+    white_bg: Image.Image | None = None
 
     # 4) In dieser sortierten Reihenfolge ueberlagern
     for value, png in files_and_values:
         with Image.open(png) as img:
-            arr = _image_to_grayscale(img, (width, height))
+            bands = img.getbands()
+            needs_alpha = "A" in bands or "a" in bands or (img.mode == "P" and "transparency" in img.info)
+            if needs_alpha and white_bg is None and img.size == (width, height):
+                white_bg = Image.new("RGBA", (width, height), (255, 255, 255, 255))
+            arr = _image_to_grayscale(img, (width, height), white_bg=white_bg)
 
         mask = arr < 255
         matrix[mask] = value
         print(f"Verarbeitet {png.name}: {mask.sum()} Pixel = {value}")
 
-    # 5) Speichern (ohne externe pandas-Abhängigkeit)
+    # 5) Zeilenweise speichern (ohne externe pandas-Abhängigkeit, O(width) Spitzen-RAM statt O(height*width))
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerows(matrix.tolist())
+        for row in matrix:
+            writer.writerow(row.tolist())
     print(f"CSV gespeichert: {csv_path}")
     return matrix
